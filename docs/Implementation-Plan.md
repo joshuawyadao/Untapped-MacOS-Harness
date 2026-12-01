@@ -1,20 +1,20 @@
 # Plan
 
-Reduce live inventory fallback work and let short macOS process-table outages recover without weakening the launcher's target and conflict checks.
+Port the existing macOS STS2 harness to the verified Untapped Companion 3.13.1 and validate a separately opted-in Spiresmith card-reward session with the run-history upload paths blocked.
 
 ## Scope
 
-- In: Diagnose the 11:20 Pacific fallback stall, scope fallback to unresolved rows when a native scan completed, extend the bounded retry period, verify the checked process and account behavior, and install the signed build after normal quit.
-- Out: Changes to startup and isolated-account inventory, game or companion signing, and overlay features.
+- In: Version-specific preparation and signing validation, existing game/session guards and overlay, restricted reward scoring and quota checks, synthetic and native validation, and a bounded live pilot if authorized and practical.
+- Out: Future-card and shop scoring, full history or save uploads, telemetry, a game update, and automatic replacement of the everyday launcher.
 
 ## Action items
 
-- [x] Match the live session report, reproduce six-attempt exhaustion with a healthy seventh scan, and compare whole-table with selected-PID macOS process lookups. The historical source of the process lookup stall remains unconfirmed.
-- [x] Checkpoint this plan on `codex/scoped-inventory-recovery`.
-- [x] Emit unresolved PID and owner rows with the fresh native candidate snapshot. Resolve those rows through per-PID `ps`, require complete owner-matching coverage, and require a fresh whole-table scan when the scoped response is inconclusive or the native snapshot is unavailable.
-- [x] Extend transient timeout recovery to 60 seconds after the first timeout. Keep two-second attempt deadlines, bounded backoff, account and exit checks, and verify the tracked game process group during recovery. Keep PID, owner, executable, group and conflict checks on every accepted inventory.
-- [x] Add regressions for a long recovered stall, bounded exhaustion, and scoped fallback coverage and timeouts. Run focused, full, native and repository checks with game-name fixtures isolated from live sessions. Record actual evidence and limits in the launcher, architecture and verification docs.
-- [x] Build and install the verified launcher once the game and Steam close normally, preserve rollback, and commit and push the branch.
+- [x] Verify official 3.13.1 bundle and production reward/quota requests using static inspection and an offline vendor-code fixture.
+- [ ] Checkpoint the implementation plan and pin both supported companion releases without changing the legacy launch selection.
+- [ ] Port the patched STS2 reader, target and account guards, network adapter, remembered login, fullscreen overlay, and compatible offline assets to the new signed candidate.
+- [ ] Guard the reward-only path with genuine feature access, explicit per-session consent, the verified Steam/profile binding, and strict request schemas. Preserve the gateway’s block on current and historical run uploads and redact vendor request logging.
+- [ ] Verify the actual prepared ASAR and reward flow using synthetic data, denial cases, existing repository checks, and native macOS verification. Obtain consent before sending live run context and record any limits on the pilot.
+- [ ] Update architecture, controlled-access and launcher documentation and save the branch.
 
 ## Open questions
 

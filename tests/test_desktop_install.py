@@ -66,6 +66,23 @@ class DesktopInstallTests(unittest.TestCase):
         self.assertEqual((self.destination / 'Contents/Resources/Launcher.icns').read_bytes(),
                          b'new reviewed game icon')
 
+    def test_spiresmith_build_embeds_verified_manifest_hash(self):
+        from harness.game_builds import V0_111_1
+        candidate = self.root / 'reviewed-companion'
+        digest = 'a' * 64
+        with patch.object(desktop_install, 'REPO', self.repo), \
+             patch.object(desktop_install.main_launcher, '_prepared',
+                          return_value=(self.game.parents[2], None, None)), \
+             patch.object(desktop_install.fullscreen_update, 'selected_session') as legacy, \
+             patch.object(game_update, 'verify_selected_game', return_value=(self.game.parents[1], V0_111_1)), \
+             patch('harness.spiresmith_install.manifest_digest', return_value=digest) as verify, \
+             patch.object(desktop_install.subprocess, 'run', side_effect=self.fake_commands):
+            desktop_install.build(self.destination, spiresmith_session=candidate)
+        verify.assert_called_once_with(candidate)
+        legacy.assert_not_called()
+        config = json.loads((self.destination / 'Contents/Resources/config.json').read_text())
+        self.assertEqual(config['spiresmith_manifest_sha256'], digest)
+
     @staticmethod
     def fake_commands(command, **kwargs):
         assert kwargs['check'] is True

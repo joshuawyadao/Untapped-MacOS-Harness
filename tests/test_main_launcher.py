@@ -35,7 +35,7 @@ class MainLauncherTests(unittest.TestCase):
         self.addCleanup(stack.close)
         order = []
         stack.enter_context(patch.object(launcher, "_prepared", return_value=(self.root, self.home, self.binding)))
-        stack.enter_context(patch.object(launcher, "_source", side_effect=lambda *a: order.append("source")))
+        stack.enter_context(patch.object(launcher, "_source", side_effect=lambda *a, **kw: order.append("source")))
         stack.enter_context(patch.object(launcher.game_debug, "verify"))
         stack.enter_context(patch.object(launcher.cli, "_validate_launch_copy"))
         stack.enter_context(patch.object(launcher, "_closed", side_effect=lambda: order.append("closed")))
@@ -127,6 +127,46 @@ class MainLauncherTests(unittest.TestCase):
             self.assertEqual(companion.call_args.kwargs["should_stop"](), "OWNER_STOP")
         owner.assert_called()
         process.kill.assert_not_called()
+
+    def test_everyday_spiresmith_revalidates_same_manifest_and_has_no_deadline(self):
+        from harness.game_builds import V0_111_1
+        _, process, popen, _, companion = self.patches()
+        digest = "a" * 64
+        selected = self.root / "companion-spiresmith-v1"
+        with patch("harness.spiresmith_install.select", return_value=selected) as select, \
+             patch("harness.game_update.verify_selected_game", return_value=(self.root / "game", V0_111_1)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            launcher.start(approved=True, cloud_confirmed=True, account_confirmed=True,
+                           confirm_steam=lambda: None, seconds=None, should_stop=lambda: None,
+                           spiresmith_manifest_sha256=digest)
+        self.assertEqual([call.args for call in select.call_args_list], [(self.root, digest)] * 2)
+        self.assertEqual(companion.call_args.args[0], selected)
+        self.assertIsNone(companion.call_args.kwargs["seconds"])
+        policy = companion.call_args.kwargs["reward_policy"]
+        guard = companion.call_args.kwargs["should_stop"]
+        with patch.object(launcher.os, "getpgid", return_value=2468), \
+             patch.object(launcher, "_target", side_effect=[subprocess.TimeoutExpired("inventory", 2), 2468]):
+            self.assertTrue(policy._game_active())
+            with self.assertRaises(subprocess.TimeoutExpired):
+                guard()
+            self.assertFalse(policy._game_active())
+            self.assertIsNone(guard())
+            self.assertTrue(policy._game_active())
+        process.kill.assert_not_called()
+        popen.assert_called_once()
+
+    def test_everyday_spiresmith_fails_closed_if_prepared_copy_changes(self):
+        from harness.game_builds import V0_111_1
+        _, _, popen, _, companion = self.patches()
+        with patch("harness.spiresmith_install.select", side_effect=[self.root, HarnessError("manifest changed")]), \
+             patch("harness.game_update.verify_selected_game", return_value=(self.root / "game", V0_111_1)):
+            with self.assertRaises(launcher.LauncherError) as error:
+                launcher.start(approved=True, cloud_confirmed=True, account_confirmed=True,
+                               confirm_steam=lambda: None, seconds=None, should_stop=lambda: None,
+                               spiresmith_manifest_sha256="a" * 64)
+        self.assertEqual(error.exception.code, "PREPARATION_INVALID")
+        popen.assert_not_called()
+        companion.assert_not_called()
 
     def test_owner_stop_after_confirmation_prevents_game_launch(self):
         _, _, popen, _, companion = self.patches()

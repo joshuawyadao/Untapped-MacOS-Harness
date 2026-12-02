@@ -4,6 +4,8 @@ This proof of concept keeps the native macOS game and Untapped's existing reader
 
 ## Spiresmith 3.13.1 pilot
 
+The everyday Spiresmith launcher pins the verified 3.13.1 manifest hash in the native app's signed configuration. Its worker resolves the retained private Companion by that digest and uses the same reward policy for the lifetime of the owned game. The installed copy contains the signed app and its two verification records. The existing progress backup, session lock, native process guard, and remembered-login flow are reused.
+
 The pilot selects exact 3.13.1 ASAR, executable, framework, and native-reader hashes. The port preserves the legacy account, Darwin attachment, fullscreen, settings, and offline asset patches. It seals a separate Companion copy and records hashes for the pilot-specific adapter and request-policy module. The default build selection still points to the existing legacy sessions. Their original gateway receipts accept only the known compatibility digest when run by this build.
 
 The launcher opens scoring only after verifying the owned game and process group. An identity mismatch, process exit, or inventory timeout closes the scoring gate immediately. The overlay retains its existing bounded inventory-retry behavior. The Companion checks that the authenticated account is entitled and the exact eligible reward is still active when the request leaves the local queue. The host enforces the two selected wire schemas before outbound HTTPS. See [the gateway disclosure](Controlled-Access-Plan.md#spiresmith-3131-pilot).

@@ -144,7 +144,8 @@ class Controls:
         self.emit('signin_ready')
 
 
-def run_worker(stream=None, output=None, *, remember=False, forget=False, keychain_helper=None, keychain_sha256=None):
+def run_worker(stream=None, output=None, *, remember=False, forget=False, keychain_helper=None,
+               keychain_sha256=None, spiresmith_manifest_sha256=None):
     os.umask(0o077)
     controls = Controls(output or sys.stdout)
     stream = stream or sys.stdin
@@ -174,10 +175,13 @@ def run_worker(stream=None, output=None, *, remember=False, forget=False, keycha
             with os.fdopen(fd, 'w') as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
                 threading.Thread(target=controls.commands, args=(stream,), daemon=True).start()
                 controls.emit('status', 'Checking the prepared apps and backing up progress…')
+                options = {} if spiresmith_manifest_sha256 is None else {
+                    'spiresmith_manifest_sha256': spiresmith_manifest_sha256,
+                }
                 result = main_launcher.start(approved=True, cloud_confirmed=True, account_confirmed=True,
                     seconds=None, confirm_steam=controls.confirm_steam,
                     should_stop=lambda: 'OWNER_STOP' if controls.stop.is_set() else None,
-                    on_companion_ready=controls.companion_ready, remember_store=store)
+                    on_companion_ready=controls.companion_ready, remember_store=store, **options)
                 if result.get('game_exit_code') not in (None, 0):
                     controls.emit('error', main_launcher.MESSAGES['GAME_CRASHED'] + ' Private diagnostics were retained.')
                     return 1
@@ -213,9 +217,11 @@ def main():
     options.add_argument('--forget-login', action='store_true')
     parser.add_argument('--keychain-helper', type=Path)
     parser.add_argument('--keychain-sha256')
+    parser.add_argument('--spiresmith-manifest-sha256')
     args = parser.parse_args()
     return run_worker(remember=args.remember_login, forget=args.forget_login,
-                      keychain_helper=args.keychain_helper, keychain_sha256=args.keychain_sha256)
+                      keychain_helper=args.keychain_helper, keychain_sha256=args.keychain_sha256,
+                      spiresmith_manifest_sha256=args.spiresmith_manifest_sha256)
 
 
 if __name__ == '__main__':

@@ -9,10 +9,10 @@ Install the verified Spiresmith Companion behind the everyday macOS launcher and
 
 ## Action items
 
-- [ ] Stage the verified Companion in the private application-support directory and bind the signed native launcher to its manifest.
-- [ ] Connect the desktop worker to the verified selection under its existing lock and game-lifetime supervision.
-- [ ] Enable Spiresmith by default in the selected desktop launcher and preserve the user's vendor setting on later sessions.
-- [ ] Cover selection, duration, stop behavior, settings, and the unchanged upload-denial policy with focused and native checks.
+- [x] Implement durable signed Companion staging and bind the signed native launcher to its manifest.
+- [x] Connect the desktop worker to the verified selection under its existing lock and game-lifetime supervision.
+- [x] Enable Spiresmith by default in the selected desktop launcher and preserve the user's vendor setting on later sessions.
+- [x] Cover selection, duration, stop behavior, settings, and upload denial with focused and native checks.
 - [ ] After normal game and Steam exit, install and verify the new launcher at its usual path with the previous build retained for rollback.
 - [ ] Record validation and operating instructions, then save the branch.
 

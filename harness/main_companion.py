@@ -312,6 +312,7 @@ def run(session: Path, preferences_dir: Path, *, target_pid: int, target_game: P
     if reward_policy is not None:
         from .spiresmith_trial import verify_policy
         verify_policy(manifest)
+    preference_options = {"enable_spiresmith": True} if reward_policy is not None and seconds is None else {}
     trace = diagnostics if diagnostics is not None else SupervisionDiagnostics()
     supervision_snapshot = trace.snapshot()
     failure_before_cleanup = None
@@ -351,7 +352,8 @@ def run(session: Path, preferences_dir: Path, *, target_pid: int, target_game: P
                     root = _clone(session, manifest)
                     stage = "seed"
                     main_preferences.seed(root / "profile", preferences_dir,
-                                          enable_default_tiers=manifest.get("ui_assets_version") in (1, 2))
+                                          enable_default_tiers=manifest.get("ui_assets_version") in (1, 2),
+                                          **preference_options)
                     stage = "launch"
                     launch_options = {} if reward_policy is None else {"spiresmith": True}
                     if remember_store is not None:
@@ -416,7 +418,7 @@ def run(session: Path, preferences_dir: Path, *, target_pid: int, target_game: P
                                 reason = "COMPANION_FAILED"
                                 failure_stage = "EVENT_READ"
                         try:
-                            main_preferences.harvest(root / "profile", preferences_dir)
+                            main_preferences.harvest(root / "profile", preferences_dir, **preference_options)
                             saved = True
                         except Exception as exc:
                             cleanup_failures.append(failure_record("PREFERENCE_HARVEST", exc))

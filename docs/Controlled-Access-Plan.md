@@ -2,14 +2,14 @@
 
 ## Spiresmith 3.13.1 pilot
 
-The separate `spiresmith_trial` session adds two authenticated requests to the default gateway policy.
+The Spiresmith desktop build and separate `spiresmith_trial` command add two authenticated requests to the default gateway policy.
 
 | Purpose | Method and destination | Data sent |
 | --- | --- | --- |
 | Spiresmith availability | GET `https://api.sts2.untapped.gg/api/v1/spiresmith/tokens` | Steam ID, profile number, and solo party size. |
 | Current card-reward scoring | POST `https://api.sts2.untapped.gg/api/v1/global-stats/sagemaker-card-reward/` | Steam ID, profile, solo party size, seed, floor, build, offered cards, and the current deck, relics, potions, health, gold, act, and room context. |
 
-The pilot requires explicit per-session consent, a genuine vendor feature grant, and the bound Steam account and profile. The Companion derives the request from a visible Standard solo card reward and checks it again before loopback forwarding. The host gateway checks game liveness, the session binding, and the exact JSON schema. Full and historical run uploads, upload tokens, telemetry, debug predictions, and future-card requests remain blocked. The normal launcher uses the default gateway policy.
+The trial requires explicit per-session consent. The Spiresmith desktop build is selected by the owner's installation choice and displays the disclosure at launch. Both require a genuine vendor feature grant and the bound Steam account and profile. The Companion derives the request from a visible Standard solo card reward and checks it again before loopback forwarding. The host gateway checks game liveness, the session binding, and the exact JSON schema. Full and historical run uploads, upload tokens, telemetry, debug predictions, and future-card requests are blocked. The legacy desktop build uses the default gateway policy.
 
 Safe diagnostics count reward and quota requests by route and status. They omit identity, seeds, tokens, and request and response bodies. A reward request may consume a coached-run allowance or support a vendor-side practice record. Untapped controls service retention and practice labeling. [Spiresmith feature and practice-run policy](https://sts2.untapped.gg/en/spiresmith)
 

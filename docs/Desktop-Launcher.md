@@ -2,6 +2,12 @@
 
 The dedicated **Slay the Spire 2 + Untapped** app runs the prepared game copy with existing Steam progress and the verified companion, without Terminal commands. It is an experimental launcher, not a certification of unattended reliability.
 
+## Everyday Spiresmith launcher
+
+The Spiresmith build opens the signed 3.13.1 Companion and keeps it supervised until the game quits, you stop the Companion, or a required safety check fails. Its signed configuration pins the private Companion manifest. Startup verifies that copy before and after Steam confirmation. Spiresmith starts enabled and respects an explicit off setting from a previous everyday session. The disclosure on the launcher explains what current-reward context Untapped receives and that full run-history uploads are blocked. [Gateway scope](Controlled-Access-Plan.md#spiresmith-3131-pilot)
+
+For a new build, pass the opt-in `--spiresmith-session` option to `harness.desktop_install` with the signed artwork-enabled preparation. Build at a fresh destination. Install the verified Companion in the private application-support directory under `companion-spiresmith-v1` with the installer function, then replace the desktop app after normal game and Steam exit. Retain the previous signed native app for rollback. The signed launcher validates the installed copy against the manifest embedded at build time.
+
 ## Optional Spiresmith 3.13.1 pilot
 
 The pilot uses a verified official `3.13.1-latest` source bundle, the selected legacy copy for existing embedded artwork, and the pinned Steam-backed `v0.111.1` game. Prepare a fresh destination within a private temporary directory. Preparation verifies seven public badge images against their lengths and hashes. It also packages public card portraits, frames, and icons with the private copy. The overlay reads those images locally during play and uses a readable fallback for missing artwork.
@@ -28,7 +34,7 @@ To keep the launcher in the Dock, right-click its running Dock icon and choose *
 
 ## Session behavior
 
-The desktop worker uses game-lifetime mode: no four-hour or eight-hour session cutoff. Required game-identity monitoring, account mismatch detection, companion exit/failure handling and gateway cleanup remain active. Startup/network operation timeouts still apply. Owner stop is a normal outcome when cleanup succeeds, including before authentication. Existing CLI launches retain their finite defaults; `--until-game-exit` explicitly selects the new mode and is mutually exclusive with `--minutes`.
+The desktop worker uses game-lifetime mode. The 20-minute limit applies to the separate Spiresmith trial command. Required game-identity monitoring, account mismatch detection, companion exit and failure handling, and gateway cleanup remain active. Startup and network operation timeouts still apply. Owner stop is a normal outcome when cleanup succeeds, including before authentication. Existing main-launcher CLI launches retain their finite defaults, and `--until-game-exit` explicitly selects game-lifetime mode.
 
 A filesystem lock prevents two desktop workers from running concurrently. LaunchServices also normally reuses the existing app. CLI conflicts are still checked through the existing game/Steam inventory. GUI cancellation is checked before game creation and during supervision; the game is never terminated by companion cleanup.
 

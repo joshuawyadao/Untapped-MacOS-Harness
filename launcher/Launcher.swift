@@ -5,8 +5,27 @@ import Foundation
 private final class LauncherDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private enum WorkerMode { case start, forget }
 
+    private enum SpiresmithBuild: Equatable {
+        case legacy, enabled(String), invalid
+
+        init(config: [String: Any]) {
+            guard let value = config["spiresmith_manifest_sha256"] else {
+                self = .legacy
+                return
+            }
+            guard let hash = value as? String, hash.utf8.count == 64,
+                  hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+                self = .invalid
+                return
+            }
+            self = .enabled(hash)
+        }
+    }
+
     private static let rememberLoginKey = "rememberUntappedLogin"
+    private static let invalidSpiresmithConfiguration = "The bundled Spiresmith configuration is invalid."
     private var window: NSWindow!
+    private var spiresmithBuild: SpiresmithBuild?
     private let statusLabel = NSTextField(labelWithString: "Ready to start Slay the Spire 2 and Untapped.")
     private let startButton = NSButton(title: "Start Game", target: nil, action: nil)
     private let signInButton = NSButton(title: "Open Untapped Sign-in", target: nil, action: nil)
@@ -27,8 +46,13 @@ private final class LauncherDelegate: NSObject, NSApplicationDelegate, NSWindowD
     func applicationDidFinishLaunching(_ notification: Notification) {
         signal(SIGPIPE, SIG_IGN)
         NSApp.setActivationPolicy(.regular)
+        let config = Bundle.main.resourceURL.flatMap { Self.readConfig(in: $0) }
+        spiresmithBuild = config.map(SpiresmithBuild.init(config:))
+        let sharesRewardContext: Bool
+        if case .enabled = spiresmithBuild { sharesRewardContext = true }
+        else { sharesRewardContext = false }
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 340),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: sharesRewardContext ? 390 : 340),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -70,7 +94,15 @@ private final class LauncherDelegate: NSObject, NSApplicationDelegate, NSWindowD
         let loginControls = NSStackView(views: [rememberLoginCheckbox, forgetLoginButton])
         loginControls.orientation = .horizontal
         loginControls.spacing = 12
-        let content = NSStackView(views: [heading, detail, loginControls, statusLabel, buttons])
+        var views: [NSView] = [heading, detail]
+        if sharesRewardContext {
+            let disclosure = NSTextField(wrappingLabelWithString: "Spiresmith sends your current card reward and run context to Untapped for scoring. Full run-history uploads are blocked. The companion runs until the game exits or you stop it.")
+            disclosure.textColor = .secondaryLabelColor
+            disclosure.preferredMaxLayoutWidth = 472
+            views.append(disclosure)
+        }
+        views += [loginControls, statusLabel, buttons]
+        let content = NSStackView(views: views)
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 14
@@ -89,6 +121,10 @@ private final class LauncherDelegate: NSObject, NSApplicationDelegate, NSWindowD
 
     @objc private func startClicked() {
         guard worker == nil else { return }
+        if spiresmithBuild == .invalid {
+            showError(Self.invalidSpiresmithConfiguration)
+            return
+        }
         let alert = NSAlert()
         alert.messageText = "Confirm Steam and game are closed"
         alert.informativeText = "Steam Cloud must be up to date. Quit Steam and all game copies before starting. This uses your existing Steam progress."
@@ -110,6 +146,11 @@ private final class LauncherDelegate: NSObject, NSApplicationDelegate, NSWindowD
         startWorker(mode: .forget)
     }
 
+    private static func readConfig(in resources: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: resources.appendingPathComponent("config.json")) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
     private func startWorker(mode: WorkerMode) {
         guard worker == nil else { return }
         guard let resourceURL = Bundle.main.resourceURL else {
@@ -117,10 +158,8 @@ private final class LauncherDelegate: NSObject, NSApplicationDelegate, NSWindowD
             return
         }
         let runtimeURL = resourceURL.appendingPathComponent("runtime", isDirectory: true)
-        let configURL = resourceURL.appendingPathComponent("config.json")
         var isDirectory: ObjCBool = false
-        guard let configData = try? Data(contentsOf: configURL),
-              let config = try? JSONSerialization.jsonObject(with: configData) as? [String: Any],
+        guard let config = Self.readConfig(in: resourceURL),
               let python = config["python"] as? String,
               python.hasPrefix("/"),
               FileManager.default.isExecutableFile(atPath: python),
@@ -128,6 +167,19 @@ private final class LauncherDelegate: NSObject, NSApplicationDelegate, NSWindowD
               isDirectory.boolValue else {
             showError("The bundled runtime or Python configuration is invalid.")
             return
+        }
+
+        var startArguments: [String] = []
+        if mode == .start {
+            // Keep the worker bound to the configuration shown when the window opened.
+            let build = SpiresmithBuild(config: config)
+            guard build != .invalid, build == spiresmithBuild else {
+                showError(Self.invalidSpiresmithConfiguration)
+                return
+            }
+            if case .enabled(let hash) = build {
+                startArguments = ["--spiresmith-manifest-sha256", hash]
+            }
         }
 
         let needsKeychainHelper = mode == .forget || rememberLoginCheckbox.state == .on
@@ -152,7 +204,7 @@ private final class LauncherDelegate: NSObject, NSApplicationDelegate, NSWindowD
         let stdin = Pipe()
         let stdout = Pipe()
         process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = ["-B", "-m", "harness.desktop_launcher", "--gui-worker"] + keychainArguments
+        process.arguments = ["-B", "-m", "harness.desktop_launcher", "--gui-worker"] + keychainArguments + startArguments
         if mode == .forget {
             process.arguments?.append("--forget-login")
         } else if rememberLoginCheckbox.state == .on {

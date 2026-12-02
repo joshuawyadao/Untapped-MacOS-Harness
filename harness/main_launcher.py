@@ -319,13 +319,17 @@ def _wait_for_steam(process, executable, log, seconds=60):
 
 def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
           seconds=DEFAULT_SECONDS, confirm_steam=None, should_stop=None,
-          on_companion_ready=None, remember_store=None, spiresmith_session=None):
+          on_companion_ready=None, remember_store=None, spiresmith_session=None,
+          spiresmith_manifest_sha256=None):
     if not (approved and cloud_confirmed and account_confirmed):
         _fail("LIVE_CONFIRMATIONS_REQUIRED")
     if seconds is not None and (type(seconds) is not int or not 60 <= seconds <= MAX_SECONDS):
         _fail("PREPARATION_INVALID")
     if should_stop is not None and not callable(should_stop):
         _fail("PREPARATION_INVALID")
+    if spiresmith_manifest_sha256 is not None and (spiresmith_session is not None or seconds is not None):
+        _fail("PREPARATION_INVALID")
+    uses_spiresmith = spiresmith_session is not None or spiresmith_manifest_sha256 is not None
 
     def owner_stop_reason():
         if should_stop is None:
@@ -349,6 +353,12 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
     from .fullscreen_update import selected_session
 
     def select_companion():
+        if spiresmith_manifest_sha256 is not None:
+            from .spiresmith_install import select
+            try:
+                return select(root, spiresmith_manifest_sha256)
+            except (HarnessError, OSError):
+                _fail("PREPARATION_INVALID")
         if spiresmith_session is None:
             return selected_session(root)
         from .spiresmith_trial import verify_candidate
@@ -357,11 +367,11 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
     companion_session = select_companion()
     from .game_update import verify_selected_game
     game_session, game_build = verify_selected_game(root)
-    if spiresmith_session is not None:
+    if uses_spiresmith:
         from .game_builds import V0_111_1
         if game_build != V0_111_1:
             _fail("PREPARATION_INVALID")
-    if spiresmith_session is None:
+    if not uses_spiresmith:
         cli._validate_launch_copy(companion_session)
     _closed()
     if confirm_steam is None:
@@ -387,7 +397,7 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
         _fail("PREPARATION_INVALID")
     if select_companion() != companion_session:
         _fail("PREPARATION_INVALID")
-    if spiresmith_session is None:
+    if not uses_spiresmith:
         cli._validate_launch_copy(companion_session)
     try:
         progress_backup.assert_source_unchanged(home / main_account.DATA_RELATIVE, backup)
@@ -423,7 +433,7 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
             from .supervision_diagnostics import SupervisionDiagnostics
             trace = SupervisionDiagnostics()
             verified_for_scoring = None
-            if spiresmith_session is not None:
+            if uses_spiresmith:
                 from threading import Event
                 verified_for_scoring = Event()
                 verified_for_scoring.set()  # Startup just checked the full target.

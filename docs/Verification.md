@@ -6,6 +6,8 @@ On December 2, 2026, the signed artwork-enabled pilot displayed the card portrai
 
 The desktop build pins the verified private Companion and uses game-lifetime supervision. The 102 focused tests cover launch selection, process verification, disabling scoring during inventory recovery, the persistent Spiresmith toggle, and denied requests. Native compilation and signature checks passed. All 51 runtime sources and both configuration hashes matched the staged app. A synthetic scoring check using the staged app's bundled runtime denied uploads before they reached the mock service.
 
+After normal game and Steam exit and confirmed Cloud sync, the signed launcher was installed at its usual Applications path under the desktop session lock. Strict signatures, the Companion selection, both configuration pins, and all 51 installed runtime files were verified. The prior signed launcher is retained in the private `launcher-backups` directory. All 422 macOS tests passed, along with the synthetic scoring and upload-denial check against the installed runtime. The native window opened with **Start Game** available, Spiresmith's data disclosure visible, and the existing remembered-login preference selected. The next regular play session will be the first live run through this installed desktop build.
+
 ## Spiresmith 3.13.1 port
 
 The verified vendor bundle was prepared and sealed as a private pilot, with the five original entitlements and Hardened Runtime. Strict deep signature verification passed. The runtime retained the pinned native reader and Electron framework. The existing desktop launcher still uses its selected legacy Companion.

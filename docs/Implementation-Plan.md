@@ -13,8 +13,8 @@ Install the verified Spiresmith Companion behind the everyday macOS launcher and
 - [x] Connect the desktop worker to the verified selection under its existing lock and game-lifetime supervision.
 - [x] Enable Spiresmith by default in the selected desktop launcher and preserve the user's vendor setting on later sessions.
 - [x] Cover selection, duration, stop behavior, settings, and upload denial with focused and native checks.
-- [ ] After normal game and Steam exit, install and verify the new launcher at its usual path with the previous build retained for rollback.
-- [ ] Record validation and operating instructions, then save the branch.
+- [x] After normal game and Steam exit, install and verify the new launcher at its usual path with the previous build retained for rollback.
+- [x] Record validation and operating instructions, then save the branch.
 
 ## Open questions
 

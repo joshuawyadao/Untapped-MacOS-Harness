@@ -4,7 +4,7 @@ The dedicated **Slay the Spire 2 + Untapped** app runs the prepared game copy wi
 
 ## Optional Spiresmith 3.13.1 pilot
 
-The pilot uses a verified official `3.13.1-latest` source bundle, the selected legacy copy for existing embedded artwork, and the pinned Steam-backed `v0.111.1` game. Prepare a fresh destination within a private temporary directory. The preparation also fetches seven public badge images and verifies their lengths and hashes before embedding them.
+The pilot uses a verified official `3.13.1-latest` source bundle, the selected legacy copy for existing embedded artwork, and the pinned Steam-backed `v0.111.1` game. Prepare a fresh destination within a private temporary directory. Preparation verifies seven public badge images against their lengths and hashes. It also packages public card portraits, frames, and icons with the private copy. The overlay reads those images locally during play and uses a readable fallback for missing artwork.
 
 ```sh
 python3 -m harness.spiresmith_trial prepare --companion-source "$companion_source" --destination "$pilot_session"

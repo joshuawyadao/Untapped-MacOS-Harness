@@ -39,6 +39,7 @@ def prepare(source, destination):
     manifest = cli.prepare(source, destination, legacy_assets=data)
     verify_policy(manifest)
     return {"companion_version": manifest["companion_version"],
+            "preview_assets": manifest["spiresmith_preview_assets"],
             "patched_entries": manifest["patched_entries"],
             "signing": signing.signing_proposal(destination)}
 

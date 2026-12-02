@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .asar import Archive, HarnessError, sha256
+from .asar import Archive, HarnessError, PREVIEW_ROOT, sha256
 from .patches import (ASAR_SHA256, VERSION, OVERLAY, RUNTIME, SCRY, SCRY_SHA256,
                       EXECUTABLE_SHA256, FRAMEWORK_SHA256, patched_entries)
 from .signing import (_build_pins, signing_proposal, sign_copy, expected_executable_hash,
@@ -103,21 +103,32 @@ def prepare(app, destination, *, legacy_assets=None):
     report, archive, _ = (inspect_app(app) if legacy_assets is None else inspect_app(app, spiresmith=True))
     if platform.system() == "Darwin" and not report.get("source_signature_valid"):
         raise HarnessError("Source vendor signature is invalid; use a pristine official app")
+    preview_assets = None
     if legacy_assets is None:
         replacements = patched_entries(archive)
     else:
-        from . import spiresmith_assets, spiresmith_network, spiresmith_patches
+        from . import spiresmith_assets, spiresmith_network, spiresmith_patches, spiresmith_preview
+        from .sts2_preview_catalog import capture
         replacements = spiresmith_assets.patch_assets(
             archive, spiresmith_patches.patched_entries(archive), legacy_assets)
+        preview_assets = capture()
+        tab, overlay = spiresmith_assets.TAB, spiresmith_assets.OVERLAY
+        tab_source, overlay_source = spiresmith_preview.patch_preview(
+            replacements[tab].decode(), replacements[overlay].decode(), preview_assets.keys())
+        replacements.update({tab: tab_source.encode(), overlay: overlay_source.encode()})
         report.update(spiresmith_pilot_version=1, ui_assets_version=2,
+                      spiresmith_preview_assets=len(preview_assets),
                       spiresmith_adapter_sha256=sha256(spiresmith_network.adapter()),
                       spiresmith_policy_sha256=sha256((ROOT / "harness/spiresmith_policy.py").read_bytes()))
-    patched_bytes = archive.rewrite(replacements)
+    patched_bytes = archive.rewrite(replacements, preview_assets=preview_assets)
     # Round-trip verify the rewritten offsets and content before touching disk.
     rewritten = Archive(patched_bytes)
     for path, content in replacements.items():
         if rewritten.read(path) != content:
             raise HarnessError("ASAR round-trip mismatch")
+    if preview_assets and any(rewritten.read(f"{PREVIEW_ROOT}/{name}") != content
+                              for name, content in preview_assets.items()):
+        raise HarnessError("ASAR preview asset round-trip mismatch")
     destination.mkdir(mode=0o700)
     copy = destination / "Companion.app"
     shutil.copytree(app, copy, symlinks=True)

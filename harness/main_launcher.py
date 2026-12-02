@@ -319,7 +319,7 @@ def _wait_for_steam(process, executable, log, seconds=60):
 
 def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
           seconds=DEFAULT_SECONDS, confirm_steam=None, should_stop=None,
-          on_companion_ready=None, remember_store=None):
+          on_companion_ready=None, remember_store=None, spiresmith_session=None):
     if not (approved and cloud_confirmed and account_confirmed):
         _fail("LIVE_CONFIRMATIONS_REQUIRED")
     if seconds is not None and (type(seconds) is not int or not 60 <= seconds <= MAX_SECONDS):
@@ -347,10 +347,22 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
             or activation.get("proposal_sha256") != sha256((root / "main-proposal.json").read_bytes())):
         _fail("ACTIVATION_REQUIRED")
     from .fullscreen_update import selected_session
-    companion_session = selected_session(root)
+
+    def select_companion():
+        if spiresmith_session is None:
+            return selected_session(root)
+        from .spiresmith_trial import verify_candidate
+        return verify_candidate(spiresmith_session)
+
+    companion_session = select_companion()
     from .game_update import verify_selected_game
     game_session, game_build = verify_selected_game(root)
-    cli._validate_launch_copy(companion_session)
+    if spiresmith_session is not None:
+        from .game_builds import V0_111_1
+        if game_build != V0_111_1:
+            _fail("PREPARATION_INVALID")
+    if spiresmith_session is None:
+        cli._validate_launch_copy(companion_session)
     _closed()
     if confirm_steam is None:
         _fail("INTERACTIVE_TERMINAL_REQUIRED")
@@ -373,9 +385,10 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
         _source(home, build=game_build)
     if verify_selected_game(root) != (game_session, game_build):
         _fail("PREPARATION_INVALID")
-    if selected_session(root) != companion_session:
+    if select_companion() != companion_session:
         _fail("PREPARATION_INVALID")
-    cli._validate_launch_copy(companion_session)
+    if spiresmith_session is None:
+        cli._validate_launch_copy(companion_session)
     try:
         progress_backup.assert_source_unchanged(home / main_account.DATA_RELATIVE, backup)
     except (HarnessError, OSError):
@@ -409,10 +422,17 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
 
             from .supervision_diagnostics import SupervisionDiagnostics
             trace = SupervisionDiagnostics()
+            verified_for_scoring = None
+            if spiresmith_session is not None:
+                from threading import Event
+                verified_for_scoring = Event()
+                verified_for_scoring.set()  # Startup just checked the full target.
 
             def game_exit_reason():
                 exit_code = trace.call("GAME_PROCESS_POLL", process.poll)
                 if exit_code is not None:
+                    if verified_for_scoring is not None:
+                        verified_for_scoring.clear()
                     return "GAME_EXIT" if exit_code == 0 else "GAME_CRASHED"
                 return None
 
@@ -420,11 +440,23 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
                 try:
                     current = trace.call("GAME_GUARD", _target, executable, process.pid,
                                          diagnostics=trace, inventory=inventory)
+                except subprocess.TimeoutExpired:
+                    if verified_for_scoring is not None:
+                        verified_for_scoring.clear()
+                    raise
                 except (HarnessError, OSError):
                     current = None
                 if current != pid:
+                    if verified_for_scoring is not None:
+                        verified_for_scoring.clear()
                     return game_exit_reason() or "TARGET_CONFLICT"
-                return trace.call("OWNER_STOP_CHECK", owner_stop_reason)
+                reason = trace.call("OWNER_STOP_CHECK", owner_stop_reason)
+                if verified_for_scoring is not None:
+                    if reason is None:
+                        verified_for_scoring.set()
+                    else:
+                        verified_for_scoring.clear()
+                return reason
 
             def retry_stop_reason():
                 reason = game_exit_reason() or trace.call("OWNER_STOP_CHECK", owner_stop_reason)
@@ -438,11 +470,26 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
                     return game_exit_reason() or "TARGET_CONFLICT"
                 return None
 
+            options = {}
+            if verified_for_scoring is not None:
+                from .spiresmith_policy import RewardPolicy
+
+                def game_active():
+                    if not verified_for_scoring.is_set() or process.poll() is not None:
+                        return False
+                    try:
+                        return os.getpgid(pid) == process.pid
+                    except OSError:
+                        return False
+
+                options["reward_policy"] = RewardPolicy(
+                    binding["steam_id"], binding["profile"], game_build.version, game_active)
+
             report = main_companion.run(companion_session, _private(root / "preferences"),
                        target_pid=pid, target_game=executable, expected_steam_id=binding["steam_id"],
                        expected_profile=binding["profile"], seconds=seconds, should_stop=stop_reason,
                        on_companion_ready=on_companion_ready, remember_store=remember_store, diagnostics=trace,
-                       retry_should_stop=retry_stop_reason)
+                       retry_should_stop=retry_stop_reason, **options)
         game_exit_code = process.poll()
         # The child's exit status can become available during companion cleanup.
         if game_exit_code not in (None, 0) and report.get("reason") == "TARGET_CONFLICT":

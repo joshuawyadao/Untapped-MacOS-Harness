@@ -92,8 +92,8 @@ class StartupStatusTests(unittest.TestCase):
         with mock.patch.object(cli.platform, "system", return_value="Darwin"), \
                 mock.patch.object(cli, "sha256", return_value="synthetic-pin"), \
                 mock.patch.object(cli, "expected_executable_hash", return_value="synthetic-pin"), \
-                mock.patch.object(cli, "FRAMEWORK_SHA256", "synthetic-pin"), \
-                mock.patch.object(cli, "SCRY_SHA256", "synthetic-pin"), \
+                mock.patch.object(cli, "_build_pins", return_value=(
+                    "synthetic-pin", "synthetic-pin", "synthetic-pin", cli.SCRY, "synthetic-pin")), \
                 mock.patch.object(cli.subprocess, "Popen", side_effect=start_process), \
                 mock.patch.object(cli, "stop_probe"), \
                 mock.patch.object(cli, "status", return_value={"startup": "NOT_OBSERVED"}):

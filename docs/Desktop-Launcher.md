@@ -2,6 +2,18 @@
 
 The dedicated **Slay the Spire 2 + Untapped** app runs the prepared game copy with existing Steam progress and the verified companion, without Terminal commands. It is an experimental launcher, not a certification of unattended reliability.
 
+## Optional Spiresmith 3.13.1 pilot
+
+The pilot uses a verified official `3.13.1-latest` source bundle, the selected legacy copy for existing embedded artwork, and the pinned Steam-backed `v0.111.1` game. Prepare a fresh destination within a private temporary directory. The preparation also fetches seven public badge images and verifies their lengths and hashes before embedding them.
+
+```sh
+python3 -m harness.spiresmith_trial prepare --companion-source "$companion_source" --destination "$pilot_session"
+python3 -m harness.cli sign-copy "$pilot_session" --approve-ad-hoc-signing
+python3 -m harness.spiresmith_trial start --session "$pilot_session" --confirm-cloud-synced --confirm-steam-account --share-spiresmith-reward-context
+```
+
+The signing command requires approval for that disposable copy. Start after the game and Steam are closed and Cloud has synced. The pilot verifies a backup, then prompts you to open Steam and confirm the intended account. Complete Untapped's browser sign-in, enable Spiresmith in its settings, and open a card reward during a Standard solo practice run. In Pro mode, use the anvil on the reward screen. End the run or quit the game normally when testing is finished. The Companion session is bounded to 20 minutes and leaves a still-running game open at the cutoff. A successful reward HTTP response and visible badges are separate checks. [Data shared in the pilot](Controlled-Access-Plan.md#spiresmith-3131-pilot)
+
 ## Use
 
 1. Finish any current game normally, allow Steam Cloud to finish syncing, then quit Steam and all game copies.

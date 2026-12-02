@@ -2,6 +2,12 @@
 
 This proof of concept keeps the native macOS game and Untapped's existing reader/service/overlay path. It adds a small **original-code** preparation and diagnostic layer; it does not implement a substitute advisor.
 
+## Spiresmith 3.13.1 pilot
+
+The pilot selects exact 3.13.1 ASAR, executable, framework, and native-reader hashes. The port preserves the legacy account, Darwin attachment, fullscreen, settings, and offline asset patches. It seals a separate Companion copy and records hashes for the pilot-specific adapter and request-policy module. The default build selection still points to the existing legacy sessions. Their original gateway receipts accept only the known compatibility digest when run by this build.
+
+The launcher opens scoring only after verifying the owned game and process group. An identity mismatch, process exit, or inventory timeout closes the scoring gate immediately. The overlay retains its existing bounded inventory-retry behavior. The Companion checks that the authenticated account is entitled and the exact eligible reward is still active when the request leaves the local queue. The host enforces the two selected wire schemas before outbound HTTPS. See [the gateway disclosure](Controlled-Access-Plan.md#spiresmith-3131-pilot).
+
 ```mermaid
 flowchart LR
     CLI["Python harness CLI"] --> Copy["Disposable companion copy"]

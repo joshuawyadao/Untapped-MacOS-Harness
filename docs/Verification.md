@@ -1,5 +1,15 @@
 # Verification and reward milestone
 
+## Spiresmith 3.13.1 port
+
+The verified vendor bundle was prepared and sealed as a private pilot, with the five original entitlements and Hardened Runtime. Strict deep signature verification passed. The runtime retained the pinned native reader and Electron framework. The existing desktop launcher still uses its selected legacy Companion.
+
+```sh
+python3 -m scripts.test_spiresmith_client --session "$pilot_session"
+```
+
+The local smoke check uses the signed candidate's real Spiresmith manager, compiled request builders, authenticated fetch/cache methods, queue-time adapter, and loopback policy. A synthetic upstream received one quota request and one reward request and returned two card scores and a Skip score. The client mapped all three and cleared the scores when the reward closed. The gateway denied an upload, a future-card request, and malformed reward context before upstream. Unit coverage also checks the default gateway, wrong-profile requests, appended history, and a game that is no longer eligible. The smoke check sends no vendor requests.
+
 ## Scoped fallback and longer inventory recovery
 
 On November 23, 2026, at 11:20 a.m. Pacific, the overlay stopped after the launcher exhausted six consecutive inventory timeouts. The report retained `LEGACY_RESPONSE` and a final elapsed time of 2,002 ms. The native worker kept the same PID while two `/bin/ps` children were observed. The companion was alive before cleanup, exited with code zero, and the game continued. The final phase identifies a wait for `ps`. It cannot identify the delayed kernel operation or distinguish a native snapshot's fallback from a full retry after a native timeout.

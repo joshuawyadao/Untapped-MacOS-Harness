@@ -1,5 +1,11 @@
 # Verification and reward milestone
 
+## Everyday Spiresmith rollout
+
+On December 2, 2026, the signed artwork-enabled pilot displayed the card portrait and numeric score in-game. The gateway recorded seven successful score responses and four successful quota responses. The pilot stopped cleanly at its configured 20-minute limit.
+
+The desktop build pins the verified private Companion and uses game-lifetime supervision. The 102 focused tests cover launch selection, process verification, disabling scoring during inventory recovery, the persistent Spiresmith toggle, and denied requests. Native compilation and signature checks passed. All 51 runtime sources and both configuration hashes matched the staged app. A synthetic scoring check using the staged app's bundled runtime denied uploads before they reached the mock service.
+
 ## Spiresmith 3.13.1 port
 
 The verified vendor bundle was prepared and sealed as a private pilot, with the five original entitlements and Hardened Runtime. Strict deep signature verification passed. The runtime retained the pinned native reader and Electron framework. The existing desktop launcher still uses its selected legacy Companion.

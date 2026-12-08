@@ -64,26 +64,56 @@ _REWARD_GUARD = '''  harnessRewardContext() {
   }
 '''.replace("REPLACE_ORIGIN", _ORIGIN).replace("REPLACE_TOKENS", _TOKENS_PATH).replace("REPLACE_REWARD", _REWARD_PATH)
 
+# Keep the vendor's local quota timer separate from dispatch. If it fires
+# between rewards, remember the deferred refresh without making a request.
+_QUOTA_REFRESH_PATCHES = (
+    ('  subscriptionRequest = null;\n  isGameActive = false;',
+     '  subscriptionRequest = null;\n  harnessQuotaRefreshDeferred = false;\n  isGameActive = false;'),
+    ('  refreshSubscription() {\n    if (!this.canRefreshSubscription() || !this.state.settings.value?.steamUserId) {\n'
+     '      return Promise.resolve();\n    }\n',
+     '  refreshSubscription() {\n    if (!this.canRefreshSubscription() || !this.state.settings.value?.steamUserId) {\n'
+     '      return Promise.resolve();\n    }\n'
+     '    if (!this.harnessRewardContext()) {\n'
+     '      this.harnessQuotaRefreshDeferred = true;\n'
+     '      return Promise.resolve();\n'
+     '    }\n'),
+    ('    const refreshId = this.subscriptionRefreshId;\n    this.clearRefreshTimer();',
+     '    if (this.failedRefreshRetry?.at > Date.now()) {\n'
+     '      if (!this.refreshTimer) this.scheduleSubscriptionRefresh();\n'
+     '      return Promise.resolve();\n'
+     '    }\n'
+     '    this.harnessQuotaRefreshDeferred = false;\n'
+     '    const refreshId = this.subscriptionRefreshId;\n    this.clearRefreshTimer();'),
+    ('      const data = await Services.Services.api.apis.sts2SpiresmithTokens.invoke({',
+     '      if (!this.harnessRewardContext()) {\n'
+     '        this.harnessQuotaRefreshDeferred = true;\n'
+     '        return;\n'
+     '      }\n'
+     '      const data = await Services.Services.api.apis.sts2SpiresmithTokens.invoke({'),
+    ('  refreshPredictions() {\n    const context = this.getPredictionContext();',
+     '  refreshPredictions() {\n'
+     '    if (this.harnessRewardContext() && (this.harnessQuotaRefreshDeferred ||\n'
+     '        this.failedRefreshRetry || !this.state.spiresmithSubscription.value.tokens)) {\n'
+     '      void this.refreshSubscription();\n'
+     '    }\n'
+     '    const context = this.getPredictionContext();'),
+    ('    this.subscriptionRefreshId++;\n    this.subscriptionRequest = null;\n',
+     '    this.subscriptionRefreshId++;\n    this.subscriptionRequest = null;\n'
+     '    this.harnessQuotaRefreshDeferred = false;\n'),
+    ('    if (this.failedRefreshRetry) {\n      refreshAt = Math.min(refreshAt, this.failedRefreshRetry.at);\n    }\n', ''),
+    ('    if (!Number.isFinite(refreshAt)) {\n      return;\n    }\n    this.refreshTimer = setTimeout(',
+     '    if (this.failedRefreshRetry) refreshAt = this.failedRefreshRetry.at;\n'
+     '    if (!Number.isFinite(refreshAt)) {\n      return;\n    }\n    this.refreshTimer = setTimeout('),
+)
+
+
 _CORE_PATCHES = (
     ('    this.isGameRunning = isGameRunning;\n    this.nnDebug = new StatsQuery(',
      '    this.isGameRunning = isGameRunning;\n'
      '    global.__untappedHarnessAuthorizeSpiresmith = (request) => this.harnessAuthorizeSpiresmith(request);\n'
      '    this.nnDebug = new StatsQuery('),
-    ('  canRefreshSubscription() {\n', _REWARD_GUARD + '  canRefreshSubscription() {\n'
-     '    if (!this.harnessRewardContext()) return false;\n'),
-    ('      const data = await Services.Services.api.apis.sts2SpiresmithTokens.invoke({',
-     '      if (!this.harnessRewardContext()) return;\n'
-     '      const data = await Services.Services.api.apis.sts2SpiresmithTokens.invoke({'),
-    ('  refreshPredictions() {\n    const context = this.getPredictionContext();',
-     '  refreshPredictions() {\n'
-     '    if (this.harnessRewardContext() && !this.state.spiresmithSubscription.value.tokens) {\n'
-     '      if (this.failedRefreshRetry && this.failedRefreshRetry.at > Date.now()) {\n'
-     '        this.scheduleSubscriptionRefresh();\n'
-     '      } else {\n'
-     '        void this.refreshSubscription();\n'
-     '      }\n'
-     '    }\n'
-     '    const context = this.getPredictionContext();'),
+    ('  canRefreshSubscription() {\n', _REWARD_GUARD + '  canRefreshSubscription() {\n'),
+    *_QUOTA_REFRESH_PATCHES,
     ('  activateRun(run) {\n    const context = this.state.runContext.value;',
      '  activateRun(run) {\n    const context = this.harnessRewardContext();'),
     ('  maybeFetchNnDebug(context, access) {\n', '  maybeFetchNnDebug(context, access) {\n'

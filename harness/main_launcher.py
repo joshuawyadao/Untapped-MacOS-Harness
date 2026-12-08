@@ -447,26 +447,24 @@ def start(*, approved=False, cloud_confirmed=False, account_confirmed=False,
                 return None
 
             def stop_reason():
+                allow_scoring = False
                 try:
-                    current = trace.call("GAME_GUARD", _target, executable, process.pid,
-                                         diagnostics=trace, inventory=inventory)
-                except subprocess.TimeoutExpired:
+                    try:
+                        current = trace.call("GAME_GUARD", _target, executable, process.pid,
+                                             diagnostics=trace, inventory=inventory)
+                    except (HarnessError, OSError):
+                        current = None
+                    if current == pid:
+                        reason = trace.call("OWNER_STOP_CHECK", owner_stop_reason)
+                        allow_scoring = reason is None
+                        return reason
+                finally:
                     if verified_for_scoring is not None:
-                        verified_for_scoring.clear()
-                    raise
-                except (HarnessError, OSError):
-                    current = None
-                if current != pid:
-                    if verified_for_scoring is not None:
-                        verified_for_scoring.clear()
-                    return game_exit_reason() or "TARGET_CONFLICT"
-                reason = trace.call("OWNER_STOP_CHECK", owner_stop_reason)
-                if verified_for_scoring is not None:
-                    if reason is None:
-                        verified_for_scoring.set()
-                    else:
-                        verified_for_scoring.clear()
-                return reason
+                        if allow_scoring:
+                            verified_for_scoring.set()
+                        else:
+                            verified_for_scoring.clear()
+                return game_exit_reason() or "TARGET_CONFLICT"
 
             def retry_stop_reason():
                 reason = game_exit_reason() or trace.call("OWNER_STOP_CHECK", owner_stop_reason)

@@ -1,5 +1,7 @@
 """Private Spiresmith publication and pinning using only synthetic bundles."""
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from harness import spiresmith_install as installer
+from harness import desktop_launcher
 from harness.asar import HarnessError, PREVIEW_ROOT, sha256
 from tests.test_harness import synthetic_archive
 
@@ -69,6 +72,31 @@ class SpiresmithInstallTests(unittest.TestCase):
         self.assertEqual(verified_paths[2].parent.parent, self.root)
         self.assertNotEqual(verified_paths[2], self.destination)
         self.assertEqual(verified_paths[3], self.destination)
+
+    def test_staging_command_publishes_while_holding_the_desktop_lock(self):
+        install = installer.install
+
+        def install_under_lock(root, source):
+            with self.assertRaisesRegex(HarnessError, "Another launcher session is running"):
+                with desktop_launcher.session_lock(root):
+                    self.fail("Staging must hold the desktop lock")
+            return install(root, source)
+
+        with patch.object(desktop_launcher.main_launcher, "_prepared", return_value=(self.root, None, None)), \
+                patch.object(installer, "install", side_effect=install_under_lock), redirect_stdout(io.StringIO()):
+            self.assertEqual(installer.main(["--session", str(self.source)]), 0)
+        self.assertEqual(installer.select(self.root, installer.manifest_digest(self.source)), self.destination)
+
+    def test_staging_command_releases_lock_on_verification_failure(self):
+        error = io.StringIO()
+        with patch.object(desktop_launcher.main_launcher, "_prepared", return_value=(self.root, None, None)), \
+                patch.object(installer, "install", side_effect=HarnessError("private session details")), \
+                redirect_stderr(error):
+            self.assertEqual(installer.main(["--session", str(self.source)]), 1)
+        self.assertEqual(error.getvalue(),
+                         "Could not stage Spiresmith. Check the signed session and close any active launcher session.\n")
+        with desktop_launcher.session_lock(self.root):
+            self.assertFalse(self.destination.exists())
 
     def test_identical_reinstall_reuses_retained_copy_and_rejects_different_content(self):
         digest = installer.install(self.root, self.source)

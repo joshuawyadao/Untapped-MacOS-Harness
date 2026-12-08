@@ -2,13 +2,13 @@
 
 An unofficial, experimental harness for investigating whether the **existing Untapped.gg companion** can work with native macOS Slay the Spire 2.
 
-**Status: copy09 visibly renders reward badges on native macOS in the isolated test account.** The latest report reads Collision Course, Astral Pulse and Celestial Might in photographed order, confirms settings recovery and records the overlay show call. Labels appear as `?-Tier`, so actual ratings still need verification. Full geometry, longer sessions and normal Steam/Cloud progress are not established. The owner has selected existing main-account/Steam progress as the eventual target; the [main-account launcher and activation proposal](docs/Main-Account-Migration.md) are now implemented and prepared, with copied-app activation verified; the first live Steam session is still pending. The installed game and normal progress remain unchanged.
+**Status.** The everyday launcher runs Spiresmith on native macOS with existing Steam progress. Live card scores were visible beyond the former 20-minute pilot cutoff, and the final gateway report confirmed zero full run-history uploads to Untapped. [Desktop launcher](docs/Desktop-Launcher.md) · [Live verification](docs/Verification.md#live-verification-on-the-installed-launcher)
 
 ## What this repository provides
 
-The original Python 3.9+ CLI checks a user-supplied companion against one exact release, prepares a disposable copy with narrow STS2 changes, runs a bounded offline startup probe, and reports separate milestones. It never downloads or contains the game or companion. [Harness architecture](docs/Harness-Architecture.md) explains the patches and isolation; [verification](docs/Verification.md) records what was actually observed.
+The original Python 3.9+ CLI checks a user-supplied Companion against exact release pins, prepares a disposable copy with narrow STS2 changes, and can run a bounded offline startup probe. Supply the official game and Companion separately. [Harness architecture](docs/Harness-Architecture.md) · [Verification](docs/Verification.md)
 
-Pinned companion: `3.12.3-latest`, `app.asar` SHA-256 `ca3a2e6a6f728b2d635abfc70a5434d4107438b8d801a650357989e8442d798c`. A new release requires a new inspection and pins. The official [Mac companion download](https://companion.untapped.gg/mac-releases/Untapped.gg+Companion+Stable+Installer.dmg) supplied the inspected artifact. Use your own lawful copy; keep its DMG, app, and the prepared session outside Git.
+The legacy CLI pins `3.12.3-latest` with `app.asar` SHA-256 `ca3a2e6a6f728b2d635abfc70a5434d4107438b8d801a650357989e8442d798c`. The Spiresmith workflow pins `3.13.1-latest`. Inspect new vendor releases before changing either pin. Keep the downloaded vendor app and prepared sessions outside Git. [Spiresmith release pins](harness/spiresmith_patches.py) · [Official Mac download](https://companion.untapped.gg/mac-releases/Untapped.gg+Companion+Stable+Installer.dmg)
 
 ## Local diagnostic workflow
 

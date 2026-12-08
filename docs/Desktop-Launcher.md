@@ -6,7 +6,14 @@ The dedicated **Slay the Spire 2 + Untapped** app runs the prepared game copy wi
 
 The Spiresmith build opens the signed 3.13.1 Companion and keeps it supervised until the game quits, you stop the Companion, or a required safety check fails. Its signed configuration pins the private Companion manifest. Startup verifies that copy before and after Steam confirmation. Spiresmith starts enabled and respects an explicit off setting from a previous everyday session. The disclosure on the launcher explains what current-reward context Untapped receives and that full run-history uploads are blocked. [Gateway scope](Controlled-Access-Plan.md#spiresmith-3131-pilot)
 
-For a new build, pass the opt-in `--spiresmith-session` option to `harness.desktop_install` with the signed artwork-enabled preparation. Build at a fresh destination. Install the verified Companion in the private application-support directory under `companion-spiresmith-v1` with the installer function, then replace the desktop app after normal game and Steam exit. Retain the previous signed native app for rollback. The signed launcher validates the installed copy against the manifest embedded at build time.
+Stage the signed artwork-enabled preparation and build the desktop launcher at a fresh destination.
+
+```sh
+python3 -m harness.spiresmith_install --session "$signed_session"
+python3 -m harness.desktop_install --destination "$staged_launcher" --spiresmith-session "$signed_session"
+```
+
+The staging command holds the desktop session lock and verifies the Companion before publishing it under `companion-spiresmith-v1` in the private application-support directory. Replace the desktop app after normal game and Steam exit, retaining the previous signed app for rollback. The signed launcher validates the staged Companion against the manifest embedded at build time.
 
 ## Optional Spiresmith 3.13.1 pilot
 

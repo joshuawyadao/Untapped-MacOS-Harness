@@ -168,6 +168,37 @@ class MainLauncherTests(unittest.TestCase):
         popen.assert_not_called()
         companion.assert_not_called()
 
+    def test_everyday_spiresmith_closes_scoring_if_live_guard_fails(self):
+        from harness.game_builds import V0_111_1
+        _, process, _, _, companion = self.patches()
+        with patch("harness.spiresmith_install.select", return_value=self.root), \
+             patch("harness.game_update.verify_selected_game",
+                   return_value=(self.root / "game", V0_111_1)), \
+             patch.object(launcher.os, "getpgid", return_value=process.pid), \
+             contextlib.redirect_stdout(io.StringIO()):
+            for failure in ("inventory", "owner"):
+                with self.subTest(failure=failure):
+                    owner = Mock(return_value=None)
+                    launcher.start(approved=True, cloud_confirmed=True, account_confirmed=True,
+                                   confirm_steam=lambda: None, seconds=None, should_stop=owner,
+                                   spiresmith_manifest_sha256="a" * 64)
+                    guard = companion.call_args.kwargs["should_stop"]
+                    policy = companion.call_args.kwargs["reward_policy"]
+                    self.assertTrue(policy._game_active())
+                    with patch.object(launcher, "_target", return_value=process.pid) as target:
+                        if failure == "inventory":
+                            error = subprocess.CalledProcessError(1, "native inventory fixture")
+                            target.side_effect = error
+                        else:
+                            error = HarnessError("owner callback fixture")
+                            owner.side_effect = error
+                        with self.assertRaises(type(error)) as caught:
+                            guard()
+                    self.assertIs(caught.exception, error)
+                    self.assertFalse(policy._game_active())
+        process.kill.assert_not_called()
+        process.terminate.assert_not_called()
+
     def test_owner_stop_after_confirmation_prevents_game_launch(self):
         _, _, popen, _, companion = self.patches()
         with self.assertRaises(KeyboardInterrupt):

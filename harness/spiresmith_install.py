@@ -1,5 +1,6 @@
 """Publish and select the verified artwork-enabled Spiresmith Companion."""
 
+import argparse
 import json
 import mmap
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import sys
 import tempfile
 
 from . import main_account, spiresmith_trial, ui_update
@@ -149,3 +151,25 @@ def install(root: Path, source: Path) -> str:
             raise HarnessError("Spiresmith Companion publication destination already exists")
         stage.rename(destination)
     return manifest_sha256
+
+
+def main(argv=None):
+    from . import desktop_launcher, main_launcher
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--session", required=True, type=Path, help="Verified artwork-enabled signed session")
+    args = parser.parse_args(argv)
+    try:
+        root, _, _ = main_launcher._prepared()
+        with desktop_launcher.session_lock(root):
+            install(root, args.session.absolute())
+    except (HarnessError, OSError):
+        print("Could not stage Spiresmith. Check the signed session and close any active launcher session.",
+              file=sys.stderr)
+        return 1
+    print("The verified Spiresmith Companion is staged for the desktop launcher.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

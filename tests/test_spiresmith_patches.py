@@ -15,6 +15,162 @@ class SpiresmithPatchTests(unittest.TestCase):
             with self.subTest(source=source), self.assertRaisesRegex(HarnessError, '3.13.1 patch anchor'):
                 port._replace(source, [('anchor', 'new')])
 
+    @unittest.skipUnless(shutil.which('node'), 'Node is required for quota timer execution')
+    def test_deferred_quota_refresh_waits_for_a_reward_and_respects_retry(self):
+        manager = '''class Manager {
+  subscriptionRequest = null;
+  isGameActive = false;
+  subscriptionRefreshId = 0;
+  state = {settings: {value: {steamUserId: "fixture"}}, spiresmithSubscription: {value: {tokens: null}}};
+  activeReward = true;
+  refreshTimer = null;
+  failedRefreshRetry = null;
+  loadGate = Promise.resolve();
+  harnessRewardContext() { return this.activeReward; }
+  canRefreshSubscription() { return true; }
+  getPredictionContext() { return null; }
+  refreshPredictions() {
+    const context = this.getPredictionContext();
+  }
+  refreshSubscription() {
+    if (!this.canRefreshSubscription() || !this.state.settings.value?.steamUserId) {
+      return Promise.resolve();
+    }
+    if (this.subscriptionRequest) return this.subscriptionRequest;
+    const refreshId = this.subscriptionRefreshId;
+    this.clearRefreshTimer();
+    this.subscriptionRequest = this.loadSubscription(refreshId).finally(() => {
+      this.subscriptionRequest = null;
+      this.scheduleSubscriptionRefresh();
+    });
+    return this.subscriptionRequest;
+  }
+  async loadSubscription(refreshId) {
+    await this.loadGate;
+    try {
+      const data = await Services.Services.api.apis.sts2SpiresmithTokens.invoke({fixture: true});
+      this.state.spiresmithSubscription.value.tokens = data;
+      this.failedRefreshRetry = null;
+    } catch (_) {
+      this.failedRefreshRetry = {at: Date.now() + 1000};
+    }
+  }
+  clearSubscription() {
+    this.subscriptionRefreshId++;
+    this.subscriptionRequest = null;
+  }
+  clearRefreshTimer() {
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+  }
+  scheduleSubscriptionRefresh() {
+    this.clearRefreshTimer();
+    if (!this.canRefreshSubscription() || this.subscriptionRequest) return;
+    const next = this.state.spiresmithSubscription.value.tokens?.next;
+    let refreshAt = next > Date.now() ? next : Infinity;
+    if (this.failedRefreshRetry) {
+      refreshAt = Math.min(refreshAt, this.failedRefreshRetry.at);
+    }
+    if (!Number.isFinite(refreshAt)) {
+      return;
+    }
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      void this.refreshSubscription();
+    }, refreshAt - Date.now());
+  }
+}'''
+        script = textwrap.dedent(r'''
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const vm = require("node:vm");
+            let now = 100;
+            let timerId = 0;
+            let lookups = 0;
+            let fail = false;
+            let responseGate = Promise.resolve();
+            const timers = new Map();
+            const invoke = async () => {
+              lookups++;
+              await responseGate;
+              if (fail) throw new Error("synthetic failure");
+              return {next: now + 100};
+            };
+            const context = {Date: {now: () => now},
+              setTimeout: (fn, delay) => {timers.set(++timerId, {fn, due: now + delay}); return timerId;},
+              clearTimeout: (id) => timers.delete(id),
+              Services: {Services: {api: {apis: {sts2SpiresmithTokens: {invoke}}}}}};
+            const manager = vm.runInNewContext(fs.readFileSync(0, "utf8") + "\nnew Manager()", context);
+            const fire = (id) => {
+              const {fn, due} = timers.get(id);
+              timers.delete(id);
+              now = due;
+              fn();
+            };
+            (async () => {
+              manager.refreshPredictions();
+              await manager.subscriptionRequest;
+              assert.equal(lookups, 1);
+              const refillAt = timers.get(manager.refreshTimer).due;
+              manager.activeReward = false;
+              manager.scheduleSubscriptionRefresh();
+              assert.equal(timers.get(manager.refreshTimer).due, refillAt);
+              fire(manager.refreshTimer);
+              assert.equal(lookups, 1);
+              manager.activeReward = true;
+              manager.refreshPredictions();
+              manager.refreshPredictions();
+              await manager.subscriptionRequest;
+              assert.equal(lookups, 2);
+
+              fail = true;
+              await manager.refreshSubscription();
+              assert.equal(lookups, 3);
+              const retry = manager.refreshTimer;
+              assert.equal(timers.get(retry).due, now + 1000);
+              manager.refreshPredictions();
+              await manager.refreshSubscription();
+              assert.equal(manager.refreshTimer, retry);
+              assert.equal(lookups, 3);
+              fail = false;
+              fire(retry);
+              await manager.subscriptionRequest;
+              assert.equal(lookups, 4);
+
+              let finishLoad;
+              manager.loadGate = new Promise((resolve) => {finishLoad = resolve;});
+              const pending = manager.refreshSubscription();
+              manager.activeReward = false;
+              finishLoad();
+              await pending;
+              assert.equal(lookups, 4);
+              manager.activeReward = true;
+              manager.refreshPredictions();
+              await manager.subscriptionRequest;
+              assert.equal(lookups, 5);
+
+              let finishResponse;
+              responseGate = new Promise((resolve) => {finishResponse = resolve;});
+              const inFlight = manager.refreshSubscription();
+              await new Promise(setImmediate);
+              assert.equal(lookups, 6);
+              manager.activeReward = false;
+              finishResponse();
+              await inFlight;
+              assert.equal(timers.get(manager.refreshTimer).due, now + 100);
+              fire(manager.refreshTimer);
+              assert.equal(lookups, 6);
+              manager.activeReward = true;
+              manager.refreshPredictions();
+              await manager.subscriptionRequest;
+              assert.equal(lookups, 7);
+            })().catch((error) => {console.error(error); process.exitCode = 1;});
+        ''')
+        result = subprocess.run([shutil.which('node'), '-e', script],
+                                input=port._replace(manager, port._QUOTA_REFRESH_PATCHES),
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     @unittest.skipUnless(shutil.which('node'), 'Node is required for request guard execution')
     def test_quota_and_exact_reward_requests_require_current_native_context(self):
         script = textwrap.dedent(r'''

@@ -17,6 +17,9 @@ Install the verified Spiresmith Companion behind the everyday macOS launcher and
 - [x] Record validation and operating instructions, then save the branch.
 - [x] Record the observed post-cutoff scores and final gateway totals in `docs/Verification.md`.
 - [x] Check the notes against the retained session summary and run the repository documentation checks. This follow-up only records observations, so the existing runtime tests cover the behavior.
+- [ ] Give the signed Spiresmith copy a documented staging command that holds the existing desktop session lock. Test that the command stages the expected copy and releases the lock on failure.
+- [ ] Refresh due quota when a verified card reward opens after a timer fired between rewards. Keep request eligibility, backoff, and in-flight deduplication. Test the stale-quota transition with synthetic state.
+- [ ] Re-run current-head checks and review feedback before marking the pull request ready.
 
 ## Open questions
 

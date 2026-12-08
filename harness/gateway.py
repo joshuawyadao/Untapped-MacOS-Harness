@@ -29,7 +29,8 @@ _PUBLIC_JSON = frozenset({
 })
 _SAFE_HEADERS = frozenset({"accept", "content-type", "if-none-match", "authorization"})
 _ROUTE_IDS = frozenset({"oauth_token", "accounts_account", "sts2_exchange", "sts2_account",
-                        "sts2_features", "tier_resolve", "public_json", "commentary_events"})
+                        "sts2_features", "tier_resolve", "public_json", "commentary_events",
+                        "spiresmith_reward", "spiresmith_tokens"})
 
 
 def exception_fields(error):
@@ -249,10 +250,11 @@ def _transport(method, url, headers, body):
 
 
 class Gateway:
-    def __init__(self, transport=None):
+    def __init__(self, transport=None, *, reward_policy=None):
         self.key = secrets.token_urlsafe(32)
         self.url = ""
         self._transport = transport or _transport
+        self._validate_request = _validate if reward_policy is None else reward_policy.validate
         self._lock = threading.Lock()
         self._counts = {}
         self._server = None
@@ -460,7 +462,7 @@ class Gateway:
                     if not length.isascii() or not length.isdecimal() or int(length) > MAX_REQUEST or self.headers.get("Transfer-Encoding"):
                         raise Denied()
                     payload = json.loads(self.rfile.read(int(length)), object_pairs_hook=_unique_object)
-                    route, url, headers, body = _validate(payload)
+                    route, url, headers, body = gateway._validate_request(payload)
                     stage = "UPSTREAM_TRANSPORT"
                     status, upstream_headers, data = gateway._transport(payload["method"], url, headers, body)
                     stage = "UPSTREAM_RESPONSE"

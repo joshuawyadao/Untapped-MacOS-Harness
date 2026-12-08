@@ -18,6 +18,8 @@ BOOL_KEYS = frozenset({
 })
 COLORS = frozenset({"ironclad", "silent", "regent", "necrobinder", "defect", "colorless"})
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
+SPIRESMITH_KEY = "enableSpiresmith"
+SPIRESMITH_PREFERENCE = ("spiresmith.json",)
 
 
 def _directory(path):
@@ -196,12 +198,16 @@ def _fill_default_tiers(tiers):
     return result
 
 
-def seed(profile, preferences_dir, *, enable_default_tiers=False):
-    """Seed only previously harvested local choices into a fresh profile."""
+def seed(profile, preferences_dir, *, enable_default_tiers=False, enable_spiresmith=False):
+    """Seed selected local choices and applicable defaults into a fresh profile."""
     with _anchor(profile) as profile_fd, _anchor(preferences_dir) as preferences_fd:
         persisted = _read_at(preferences_fd, ("preferences.json",))
         settings = _safe_settings(persisted.get("config")) if isinstance(persisted, dict) else {}
         tiers = _safe_tiers(persisted.get("tier_lists")) if isinstance(persisted, dict) else {}
+        if enable_spiresmith:
+            # Keep the choice separate from the preferences a legacy build rewrites.
+            choice = _read_at(preferences_fd, SPIRESMITH_PREFERENCE)
+            settings.setdefault("sts2", {})[SPIRESMITH_KEY] = choice if type(choice) is bool else True
         migrated = isinstance(persisted, dict) and persisted.get("default_tiers_version") == 1
         if enable_default_tiers and not migrated:
             tiers = _fill_default_tiers(tiers)
@@ -221,14 +227,22 @@ def seed(profile, preferences_dir, *, enable_default_tiers=False):
             "terms_seeded": settings.get("acceptedTOS") is True}
 
 
-def harvest(profile, preferences_dir):
+def harvest(profile, preferences_dir, *, enable_spiresmith=False):
     """Discard all account, token, session, and unknown vendor fields."""
+    spiresmith_saved = False
     with _anchor(profile) as profile_fd, _anchor(preferences_dir) as preferences_fd:
-        config = _safe_settings(_read_at(profile_fd, ("config.json",)))
+        raw_config = _read_at(profile_fd, ("config.json",))
+        config = _safe_settings(raw_config)
         tiers = _safe_tiers(_read_at(profile_fd, ("sts2", "tier-lists", "index.json")))
         saved = {"schema": 1, "config": config, "tier_lists": tiers}
         if _read_at(profile_fd, ("harness-default-tiers.json",)) == {"version": 1}:
             saved["default_tiers_version"] = 1
+        if enable_spiresmith:
+            sts2 = raw_config.get("sts2") if isinstance(raw_config, dict) else None
+            choice = sts2.get(SPIRESMITH_KEY) if isinstance(sts2, dict) else None
+            if type(choice) is bool:
+                _write_at(preferences_fd, SPIRESMITH_PREFERENCE, choice)
+                spiresmith_saved = True
         _write_at(preferences_fd, ("preferences.json",), saved)
-    return {"settings_saved": bool(config.get("sts2")), "tier_lists_saved": len(tiers),
+    return {"settings_saved": bool(config.get("sts2")) or spiresmith_saved, "tier_lists_saved": len(tiers),
             "terms_saved": config.get("acceptedTOS") is True}

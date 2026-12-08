@@ -1,5 +1,82 @@
 # Verification and reward milestone
 
+## Everyday Spiresmith rollout
+
+On December 2, 2026, the signed artwork-enabled pilot displayed the card portrait and numeric score in-game. The gateway recorded seven successful score responses and four successful quota responses. The pilot stopped cleanly at its configured 20-minute limit.
+
+The desktop build pins the verified private Companion and uses game-lifetime supervision. The 102 focused tests cover launch selection, process verification, disabling scoring during inventory recovery, the persistent Spiresmith toggle, and denied requests. Native compilation and signature checks passed. All 51 runtime sources and both configuration hashes matched the staged app. A synthetic scoring check using the staged app's bundled runtime denied uploads before they reached the mock service.
+
+After normal game and Steam exit and confirmed Cloud sync, the signed launcher was installed at its usual Applications path under the desktop session lock. Strict signatures, the Companion selection, both configuration pins, and all 51 installed runtime files were verified. The prior signed launcher is retained in the private `launcher-backups` directory. All 422 macOS tests passed, along with the synthetic scoring and upload-denial check against the installed runtime. The native window opened with **Start Game** available, Spiresmith's data disclosure visible, and the existing remembered-login preference selected.
+
+### Live verification on the installed launcher
+
+On December 2, 2026, the same Companion process was still running **21 minutes and 30 seconds** after startup. The owner confirmed that numeric Spiresmith scores were visible at a card reward after the former 20-minute cutoff.
+
+The game exited normally, and the Companion and gateway completed cleanup. The final session summary confirmed that **zero full run-history uploads passed through the Untapped gateway**. It recorded 22 successful Spiresmith score responses, 14 successful quota checks, and 154 denied requests. The summary groups all denied requests under HTTP 403.
+
+## Spiresmith 3.13.1 port
+
+The verified vendor bundle was prepared and sealed as a private pilot, with the five original entitlements and Hardened Runtime. Strict deep signature verification passed. The runtime retained the pinned native reader and Electron framework. At this stage, the desktop launcher used the legacy Companion.
+
+```sh
+python3 -m scripts.test_spiresmith_client --session "$pilot_session"
+```
+
+The local smoke check uses the signed candidate's real Spiresmith manager, compiled request builders, authenticated fetch/cache methods, queue-time adapter, and loopback policy. A synthetic upstream received one quota request and one reward request and returned two card scores and a Skip score. The client mapped all three and cleared the scores when the reward closed. The gateway denied an upload, a future-card request, and malformed reward context before upstream. Unit coverage also checks the default gateway, wrong-profile requests, appended history, and a game that is no longer eligible. The smoke check sends no vendor requests.
+
+On December 1, 2026, the live pilot attached to the verified Steam profile and displayed numeric Spiresmith scores during a card reward. The sanitized gateway report recorded one score response and two quota responses, all HTTP 200. Eleven requests were denied under the allowlist. The report does not identify those denied paths. The gateway offered no upload route and shut down cleanly at the session limit.
+
+The live preview showed a broken image for Banshee's Cry. The signed renderer was pointing at remote portrait, frame, and energy-image URLs that its sandbox could not reach. The follow-up makes these requests resolve to local image entries packaged at preparation time. It keeps gameplay traffic on the same allowlist.
+
+The revised candidate packed 688 images. All entries matched their ASAR integrity records and all nine modified scripts parsed. macOS decoded the Banshee's Cry portrait, Necrobinder card frame, type plaque, and energy icon from the packed files. The compiled preview rendered local paths in a synthetic JSX run and used readable fallbacks when assets were unavailable. The owner later confirmed the card portrait and numeric score in the [artwork-enabled pilot](#everyday-spiresmith-rollout).
+
+## Scoped fallback and longer inventory recovery
+
+On November 23, 2026, at 11:20 a.m. Pacific, the overlay stopped after the launcher exhausted six consecutive inventory timeouts. The report retained `LEGACY_RESPONSE` and a final elapsed time of 2,002 ms. The native worker kept the same PID while two `/bin/ps` children were observed. The companion was alive before cleanup, exited with code zero, and the game continued. The final phase identifies a wait for `ps`. It cannot identify the delayed kernel operation or distinguish a native snapshot's fallback from a full retry after a native timeout.
+
+Twelve interleaved tests on the local process table measured a median 110.4 ms for the whole-table command and 9.0 ms for a two-PID query. Their maxima were 241.0 ms and 33.3 ms. Follow-up broad scans with full command names were more expensive than scans using short names. These measurements establish avoidable fallback work. The multi-second macOS stall did not recur during sampling.
+
+Before the fix, the sixth injected timeout stopped supervision even with a healthy seventh inventory available. The updated test ran eight two-second timeouts and reached a fresh verified scan at 22.5 simulated seconds. Separate tests cover elapsed-time exhaustion, a confirmed group change during backoff, incomplete or owner-mismatched scoped rows, and a scoped timeout that returns no partial inventory.
+
+All 387 tests passed, including native candidate parity. A direct macOS check confirmed the scoped command returned both the diagnostic process and a root-owned process with their expected UIDs. Repository, syntax, compiler and native signature checks passed. The installed signed bundle matched all 43 runtime sources in `37f4f51`. The swap followed game and Steam exit, held the desktop lock, verified the Keychain helper pin and preserved the previous signed `a9ebedc` bundle for rollback. The updated launcher opened to its ready screen. Live recovery from a naturally occurring stall on this installed build remains unobserved.
+
+## Live inventory timeout recovery
+
+On November 23, 2026, the overlay disappeared at 10:48 a.m. Pacific. The matching report recorded one recovered timeout sequence and three consecutive timeouts ending in exhaustion. The final inventory attempt took 7,646 ms. The companion was alive when cleanup began and then exited with code zero. The game continued running. Three later probes found the same game and completed within 142 ms. The report and available system logs could not locate the initial stall within the inventory attempt.
+
+Fault injection reproduced two launcher defects. A healthy fourth scan was unreachable after three timeouts, and one simulated two-second native timeout took 7,646 ms to return when the synchronous worker reap was delayed by 5,646 ms. The regressions exercise both alternate scanners, a stuck reap, continued supervision after a verified fourth attempt and terminal exhaustion after six. After a timeout, only a fresh, fully checked snapshot counts as recovery.
+
+At 11:02 a.m. Pacific, a verification fixture briefly used the same process name as the game while a second live session was active. The running guard reported a target conflict and stopped the companion, leaving the game running. This was a separate stop from the earlier timeout exhaustion. The native game-name test now checks for live game processes before starting its fixtures. Run game-name process fixtures only with the game closed.
+
+The macOS smoke test injected a half-second worker stall. It returned after 502 ms with `NATIVE_RESPONSE`, found an inert fixture through a fresh system scan, then found the same fixture after the native scanner restarted. All 382 tests passed, including the native alias test after the actual game closed. Native compilation, signatures, repository and syntax checks passed.
+
+The signed launcher from `a9ebedc` was installed at the usual Applications path after game and Steam exit. The swap held the desktop session lock, verified all 43 runtime files and the Keychain helper pin, and preserved the previous signed launcher for rollback. The app opened to its ready screen with Remember login enabled. Recovery during play was verified with fault-injected fixtures. A naturally occurring stall during gameplay on the installed build remains to be observed.
+
+## Combined everyday launcher
+
+On November 18, 2026, the everyday macOS launcher was updated to source commit `db0eff9`, which combines the native inventory worker from `cd83496` with the confirmed crash reporting from `adfe28a`. The combined regression verifies that a disappeared process group retains its diagnostic and a confirmed game exit is reported as a crash through the native inventory path. The full 378-test suite, native compilation and signature checks, and repository checks passed.
+
+The replacement held the desktop session lock after game and Steam exit. Both signed launcher bundles verified, including their configured Keychain helper hashes. All 43 installed runtime files matched `db0eff9`, and the previous crash-reporting launcher was retained in the private rollback directory. The installed app opened ready with Start Game available and Remember my Untapped login enabled. Live verification of the combined build covered the idle launcher window. Crash reporting and inventory retry were exercised with synthetic processes.
+
+## Live process inventory CPU benchmark
+
+Run on macOS as the normal user with Xcode command-line tools available.
+
+```sh
+python3 -B -m scripts.benchmark_live_inventory --scans 20 --interval 0.5
+```
+
+The benchmark uses the actual legacy and native inventory paths on the same process table. It runs 20 scans per block with a half-second wait after each scan, in legacy, native, native, legacy order. CPU time includes Python and reaped helper processes. It excludes helper compilation and includes worker startup and cleanup. A separate macOS test compares native and legacy candidate rows for inert game and Steam command aliases. Launcher tests exercise the live route, conflicting identities, and timeout recovery and exhaustion.
+
+On Apple silicon running macOS 27.0.1, 40 scans per implementation produced these results after the build and tests finished.
+
+| Inventory | Mean CPU per scan | Median elapsed per scan | CPU at measured cadence |
+| --- | ---: | ---: | ---: |
+| Legacy `/bin/ps` | 70.97 ms | 73.75 ms | 12.21% of one core |
+| Native worker | 15.97 ms | 17.56 ms | 3.00% of one core |
+
+The native worker used 77.5% less CPU per scan with zero legacy fallbacks. This measures inventory cost on the local process table. In-game frame times and whole-session CPU usage remain unmeasured for this build. All 374 local tests and the native launcher compile and signature checks passed.
+
 ## v0.111.1 compatibility update — November 16, 2026
 
 The installed launcher was verified against main with all 39 runtime sources identical, native/helper hashes matching its installation record and valid signatures. Startup nevertheless reproduced `SOURCE_CHANGED` immediately: Steam's signed source is now v0.111.1/cc1f9462 while the retained game/binding pin is v0.107.1/59260271. Critical files are present. The new managed assembly and complete 444-entry tree pins are recorded in [reviewed game-version updates](Game-Version-Updates.md); both architectures retain the original four entitlements, ad-hoc signing and Hardened Runtime.
@@ -603,3 +680,9 @@ All 355 local tests pass on arm64 macOS with Python 3.11, including the native o
 `scripts/check_native_ci.sh` compiles the real AppKit launcher/outcome and Security.framework helper into a fresh temporary directory, ad-hoc signs and strictly verifies both, then removes that build directory. It never executes either application binary. Repository checks (130 tracked files), shell syntax, bootstrap JavaScript syntax, parsed workflow YAML, merge whitespace and source parity checks pass. JavaScript checks use a private temporary Node-only shim around the installed Electron runtime's embedded Node 22.21.1; no global dependency changes are needed.
 
 The existing main rules require the GitHub Actions `CI Verify` context, an up-to-date base and resolved review discussions. The new aggregate retains that context and accepts only explicit success from both platform jobs. Current-head hosted Ubuntu, macOS and aggregate results plus Codex review are still required after publishing; the PR description and review ledger record them. Automated validation does not establish real Keychain behavior, game/Steam interaction or native overlay compositing, and no installed app, real credentials or live game is changed by this task.
+
+## Game crash reporting
+
+A live main-account run recorded `game_exit_code: -11` and a provisional `TARGET_CONFLICT`. The macOS report independently confirmed a segmentation fault in the game process. Synthetic regressions reproduced the misclassification when the game disappeared during the process group check, when inventory returned a different PID, and when the child exit status was collected during companion cleanup. The desktop worker and CLI now name the game crash, and the launcher summary records `GAME_CRASHED` for the resolved conflict. These tests verify crash reporting with synthetic processes. The original game crash remains unreproduced.
+
+All 372 tests passed on macOS, including native launcher tests. The rebuilt app passed deep strict signature verification. All 41 bundled runtime sources matched the checkout, and the signed Keychain helper matched its configured hash. Replaying the incident summary through the bundled worker produced “Slay the Spire 2 crashed.” The rebuilt app was staged while an active game session continued using the installed launcher.

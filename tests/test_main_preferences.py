@@ -79,6 +79,64 @@ class PreferencesTests(unittest.TestCase):
         self.assertFalse(result["terms_seeded"])
         self.assertFalse((self.profile / "config.json").exists())
 
+    def test_everyday_spiresmith_defaults_on_without_accepting_terms(self):
+        result = prefs.seed(self.profile, self.preferences, enable_spiresmith=True)
+        self.assertTrue(result["settings_seeded"])
+        self.assertFalse(result["terms_seeded"])
+        self.assertEqual(json.loads((self.profile / "config.json").read_text()),
+                         {"sts2": {"enableSpiresmith": True}})
+        self.assertFalse((self.preferences / "spiresmith.json").exists())
+
+    def test_everyday_opt_out_survives_legacy_seed_and_harvest(self):
+        (self.profile / "config.json").write_text(json.dumps({
+            "acceptedTOS": True,
+            "sts2": {"enableSpiresmith": False, "enableOverlay": True, "spiresmithMode": "pro"},
+        }))
+        prefs.harvest(self.profile, self.preferences, enable_spiresmith=True)
+        sidecar = self.preferences / "spiresmith.json"
+        self.assertIs(json.loads(sidecar.read_text()), False)
+        self.assertEqual(sidecar.stat().st_mode & 0o777, 0o600)
+        saved = json.loads((self.preferences / "preferences.json").read_text())
+        self.assertEqual(saved["config"], {"acceptedTOS": True, "sts2": {"enableOverlay": True}})
+
+        legacy = self.profile.parent / "legacy"
+        legacy.mkdir(mode=0o700)
+        prefs.seed(legacy, self.preferences)
+        self.assertEqual(json.loads((legacy / "config.json").read_text()), saved["config"])
+        (legacy / "config.json").write_text(json.dumps({"sts2": {"enableSpiresmith": True}}))
+        prefs.harvest(legacy, self.preferences)
+        self.assertIs(json.loads(sidecar.read_text()), False)
+
+        fresh = self.profile.parent / "everyday"
+        fresh.mkdir(mode=0o700)
+        prefs.seed(fresh, self.preferences, enable_spiresmith=True)
+        self.assertEqual(json.loads((fresh / "config.json").read_text()),
+                         {"sts2": {"enableSpiresmith": False}})
+
+    def test_everyday_invalid_toggle_does_not_replace_saved_choice(self):
+        sidecar = self.preferences / "spiresmith.json"
+        sidecar.write_text("false")
+        for setting in ({}, {"enableSpiresmith": 1}, {"enableSpiresmith": "true"}):
+            with self.subTest(setting=setting):
+                (self.profile / "config.json").write_text(json.dumps({"sts2": setting}))
+                prefs.harvest(self.profile, self.preferences, enable_spiresmith=True)
+                self.assertIs(json.loads(sidecar.read_text()), False)
+
+    def test_only_everyday_mode_touches_the_spiresmith_preference(self):
+        outside = self.profile.parent / "outside-toggle"
+        outside.write_text("false")
+        (self.preferences / "spiresmith.json").symlink_to(outside)
+        prefs.seed(self.profile, self.preferences)
+        self.assertFalse((self.profile / "config.json").exists())
+        with self.assertRaises(HarnessError):
+            prefs.seed(self.profile, self.preferences, enable_spiresmith=True)
+
+        (self.profile / "config.json").write_text('{"sts2":{"enableSpiresmith":true}}')
+        prefs.harvest(self.profile, self.preferences)
+        with self.assertRaises(HarnessError):
+            prefs.harvest(self.profile, self.preferences, enable_spiresmith=True)
+        self.assertEqual(outside.read_text(), "false")
+
     def test_only_allowlisted_settings_and_tier_ids_survive(self):
         identifier = "123e4567-e89b-12d3-a456-426614174000"
         disabled = "123e4567-e89b-12d3-a456-426614174001"

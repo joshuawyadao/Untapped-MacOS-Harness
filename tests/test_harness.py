@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from harness.asar import Archive, HarnessError, sha256
+from harness.asar import Archive, HarnessError, PREVIEW_ROOT, sha256
 from harness import cli, patches
 
 
@@ -78,6 +78,22 @@ class ArchiveTests(unittest.TestCase):
         for name in ("native.node", "alias", "new-file"):
             with self.subTest(name=name), self.assertRaises(HarnessError):
                 archive.rewrite({name: b"changed"})
+
+    def test_preview_pack_is_confined_and_has_packed_integrity(self):
+        path = "portraits/necrobinder/banshees_cry.webp"
+        existing = "dist/renderer/assets/existing.js"
+        original = Archive(synthetic_archive({existing: b"export {}"}))
+        self.assertNotIn(f"{PREVIEW_ROOT}/{path}", original.files)
+        updated = Archive(original.rewrite({}, preview_assets={path: b"mock WebP"}))
+        added = f"{PREVIEW_ROOT}/{path}"
+        self.assertEqual(updated.read(existing), b"export {}")
+        self.assertEqual(updated.read(added), b"mock WebP")
+        self.assertEqual(updated.files[added]["integrity"]["blocks"], [sha256(b"mock WebP")])
+        for bad in {"layers/../../index.js", "layers/inject.js", "energy/../foo.webp"}:
+            with self.subTest(path=bad), self.assertRaises(HarnessError):
+                original.rewrite({}, preview_assets={bad: b"invalid"})
+        with self.assertRaisesRegex(HarnessError, "already exists"):
+            updated.rewrite({}, preview_assets={path: b"replacement"})
 
     def test_truncated_archive_and_out_of_bounds_entry_fail_closed(self):
         blob = synthetic_archive()

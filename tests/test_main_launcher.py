@@ -35,7 +35,7 @@ class MainLauncherTests(unittest.TestCase):
         self.addCleanup(stack.close)
         order = []
         stack.enter_context(patch.object(launcher, "_prepared", return_value=(self.root, self.home, self.binding)))
-        stack.enter_context(patch.object(launcher, "_source", side_effect=lambda *a: order.append("source")))
+        stack.enter_context(patch.object(launcher, "_source", side_effect=lambda *a, **kw: order.append("source")))
         stack.enter_context(patch.object(launcher.game_debug, "verify"))
         stack.enter_context(patch.object(launcher.cli, "_validate_launch_copy"))
         stack.enter_context(patch.object(launcher, "_closed", side_effect=lambda: order.append("closed")))
@@ -49,6 +49,7 @@ class MainLauncherTests(unittest.TestCase):
         stack.enter_context(patch.object(progress_backup, "assert_source_unchanged", side_effect=unchanged))
         process = Mock(pid=2468)
         process.poll.return_value = None
+        stack.enter_context(patch.object(launcher.live_inventory, "prepare", return_value=contextlib.nullcontext(None)))
         popen = stack.enter_context(patch.object(launcher.subprocess, "Popen", side_effect=lambda *a, **kw: order.append("launch") or process))
         waiter = stack.enter_context(patch.object(launcher, "_wait_for_steam",
                         side_effect=launcher.LauncherError("STEAM_STARTUP_FAILED") if startup_failed else None,
@@ -126,6 +127,77 @@ class MainLauncherTests(unittest.TestCase):
             self.assertEqual(companion.call_args.kwargs["should_stop"](), "OWNER_STOP")
         owner.assert_called()
         process.kill.assert_not_called()
+
+    def test_everyday_spiresmith_revalidates_same_manifest_and_has_no_deadline(self):
+        from harness.game_builds import V0_111_1
+        _, process, popen, _, companion = self.patches()
+        digest = "a" * 64
+        selected = self.root / "companion-spiresmith-v1"
+        with patch("harness.spiresmith_install.select", return_value=selected) as select, \
+             patch("harness.game_update.verify_selected_game", return_value=(self.root / "game", V0_111_1)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            launcher.start(approved=True, cloud_confirmed=True, account_confirmed=True,
+                           confirm_steam=lambda: None, seconds=None, should_stop=lambda: None,
+                           spiresmith_manifest_sha256=digest)
+        self.assertEqual([call.args for call in select.call_args_list], [(self.root, digest)] * 2)
+        self.assertEqual(companion.call_args.args[0], selected)
+        self.assertIsNone(companion.call_args.kwargs["seconds"])
+        policy = companion.call_args.kwargs["reward_policy"]
+        guard = companion.call_args.kwargs["should_stop"]
+        with patch.object(launcher.os, "getpgid", return_value=2468), \
+             patch.object(launcher, "_target", side_effect=[subprocess.TimeoutExpired("inventory", 2), 2468]):
+            self.assertTrue(policy._game_active())
+            with self.assertRaises(subprocess.TimeoutExpired):
+                guard()
+            self.assertFalse(policy._game_active())
+            self.assertIsNone(guard())
+            self.assertTrue(policy._game_active())
+        process.kill.assert_not_called()
+        popen.assert_called_once()
+
+    def test_everyday_spiresmith_fails_closed_if_prepared_copy_changes(self):
+        from harness.game_builds import V0_111_1
+        _, _, popen, _, companion = self.patches()
+        with patch("harness.spiresmith_install.select", side_effect=[self.root, HarnessError("manifest changed")]), \
+             patch("harness.game_update.verify_selected_game", return_value=(self.root / "game", V0_111_1)):
+            with self.assertRaises(launcher.LauncherError) as error:
+                launcher.start(approved=True, cloud_confirmed=True, account_confirmed=True,
+                               confirm_steam=lambda: None, seconds=None, should_stop=lambda: None,
+                               spiresmith_manifest_sha256="a" * 64)
+        self.assertEqual(error.exception.code, "PREPARATION_INVALID")
+        popen.assert_not_called()
+        companion.assert_not_called()
+
+    def test_everyday_spiresmith_closes_scoring_if_live_guard_fails(self):
+        from harness.game_builds import V0_111_1
+        _, process, _, _, companion = self.patches()
+        with patch("harness.spiresmith_install.select", return_value=self.root), \
+             patch("harness.game_update.verify_selected_game",
+                   return_value=(self.root / "game", V0_111_1)), \
+             patch.object(launcher.os, "getpgid", return_value=process.pid), \
+             contextlib.redirect_stdout(io.StringIO()):
+            for failure in ("inventory", "owner"):
+                with self.subTest(failure=failure):
+                    owner = Mock(return_value=None)
+                    launcher.start(approved=True, cloud_confirmed=True, account_confirmed=True,
+                                   confirm_steam=lambda: None, seconds=None, should_stop=owner,
+                                   spiresmith_manifest_sha256="a" * 64)
+                    guard = companion.call_args.kwargs["should_stop"]
+                    policy = companion.call_args.kwargs["reward_policy"]
+                    self.assertTrue(policy._game_active())
+                    with patch.object(launcher, "_target", return_value=process.pid) as target:
+                        if failure == "inventory":
+                            error = subprocess.CalledProcessError(1, "native inventory fixture")
+                            target.side_effect = error
+                        else:
+                            error = HarnessError("owner callback fixture")
+                            owner.side_effect = error
+                        with self.assertRaises(type(error)) as caught:
+                            guard()
+                    self.assertIs(caught.exception, error)
+                    self.assertFalse(policy._game_active())
+        process.kill.assert_not_called()
+        process.terminate.assert_not_called()
 
     def test_owner_stop_after_confirmation_prevents_game_launch(self):
         _, _, popen, _, companion = self.patches()
@@ -218,6 +290,33 @@ class MainLauncherTests(unittest.TestCase):
             with self.assertRaises(launcher.LauncherError):
                 launcher._target(expected, 9)
 
+    def test_live_session_uses_native_inventory_and_validates_every_candidate(self):
+        _, process, _, _, companion = self.patches()
+        inventory = Mock()
+        with patch.object(launcher.live_inventory, "prepare", return_value=contextlib.nullcontext(inventory)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.start()
+        args = companion.call_args.kwargs
+        game = (process.pid, os.getuid(), str(args['target_game']), False)
+        foreign_steam = (7, os.getuid() + 1, "/Steam.app/Contents/MacOS/steam_osx", True)
+        foreign_game = (8, os.getuid() + 1, game[2], False)
+        other_copy = (9, os.getuid(), "/different/Slay the Spire 2", False)
+        duplicate = (10, *game[1:])
+
+        with patch.object(launcher, "_inventory") as legacy, \
+             patch.object(launcher.os, "getpgid", return_value=process.pid) as group:
+            inventory.return_value = [game]
+            self.assertIsNone(args['should_stop']())
+            group.assert_called_once_with(process.pid)
+            for extra in (foreign_steam, foreign_game, other_copy, duplicate):
+                with self.subTest(candidate=extra[0]):
+                    inventory.return_value = [game, extra]
+                    self.assertEqual(args['should_stop'](), "TARGET_CONFLICT")
+            group.return_value = process.pid + 1
+            inventory.return_value = [game]
+            self.assertEqual(args['should_stop'](), "TARGET_CONFLICT")
+            legacy.assert_not_called()
+
     def test_cli_errors_are_fixed_and_do_not_expose_private_exceptions(self):
         output = io.StringIO()
         with patch.object(launcher, "proposal", side_effect=OSError("private-path-secret")), contextlib.redirect_stderr(output):
@@ -290,7 +389,8 @@ class MainLauncherTests(unittest.TestCase):
                 self.assertEqual(result["companion"]["reason"], reason)
                 self.assertEqual(result["game_left_running"], exit_code is None)
                 with patch.object(launcher.sys.stdin, "isatty", return_value=True), \
-                     patch.object(launcher, "start", return_value=result), contextlib.redirect_stdout(io.StringIO()):
+                     patch.object(launcher, "start", return_value=result), \
+                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(launcher.main(["start"]), 0 if exit_code == 0 else 1)
                 process.kill.assert_not_called()
                 process.terminate.assert_not_called()
@@ -300,9 +400,63 @@ class MainLauncherTests(unittest.TestCase):
             "reason": "COMPANION_EXITED", "authenticated": True, "steam_account_verified": True,
             "failure_stage": "NONE", "gateway_cleanup_complete": True,
             "companion_group_cleanup_complete": True}}
+        error = io.StringIO()
         with patch.object(launcher.sys.stdin, "isatty", return_value=True), \
-             patch.object(launcher, "start", return_value=result), contextlib.redirect_stdout(io.StringIO()):
+             patch.object(launcher, "start", return_value=result), \
+             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(error):
             self.assertEqual(launcher.main(["start"]), 1)
+        self.assertIn("Slay the Spire 2 crashed.", error.getvalue())
+
+    def test_live_game_crash_wins_over_group_disappearance_with_native_inventory(self):
+        _, process, _, _, companion = self.patches()
+        expected = self.root / "game" / launcher.game_debug.APP / launcher.game_launch.EXECUTABLE
+        rows = [(process.pid, os.getuid(), str(expected), False)]
+        inventory = Mock(return_value=rows)
+        with patch.object(launcher.live_inventory, "prepare", return_value=contextlib.nullcontext(inventory)), \
+             patch.object(launcher, "_inventory") as legacy, \
+             patch.object(launcher.os, "getpgid", side_effect=ProcessLookupError), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.start()
+            stop = companion.call_args.kwargs["should_stop"]
+            self.assertEqual(stop(), "TARGET_CONFLICT")
+            process.poll.return_value = -11
+            self.assertEqual(stop(), "GAME_CRASHED")
+            self.assertEqual(inventory.call_count, 2)
+            legacy.assert_not_called()
+        trace = companion.call_args.kwargs["diagnostics"]
+        self.assertEqual(trace.snapshot()["failure"]["check"], "GAME_PROCESS_GROUP")
+        process.kill.assert_not_called()
+        process.terminate.assert_not_called()
+
+    def test_live_game_crash_wins_when_inventory_returns_another_pid(self):
+        _, process, _, _, companion = self.patches()
+        with patch.object(launcher, "_target", return_value=1357), contextlib.redirect_stdout(io.StringIO()):
+            self.start()
+            stop = companion.call_args.kwargs["should_stop"]
+            self.assertEqual(stop(), "TARGET_CONFLICT")
+            process.poll.return_value = -11
+            self.assertEqual(stop(), "GAME_CRASHED")
+
+    def test_summary_reports_game_crash_confirmed_during_companion_cleanup(self):
+        _, process, _, _, companion = self.patches()
+
+        def finish(*args, **kwargs):
+            reason = kwargs["should_stop"]()
+            self.assertEqual(reason, "TARGET_CONFLICT")
+            process.poll.return_value = -11
+            return {"reason": reason, "failure_stage": "NONE", "gateway_cleanup_complete": True}
+
+        companion.side_effect = finish
+        with patch.object(launcher, "_target", return_value=None), contextlib.redirect_stdout(io.StringIO()):
+            result = self.start()
+        self.assertEqual(result["game_exit_code"], -11)
+        self.assertFalse(result["game_left_running"])
+        self.assertEqual(result["companion"], {"reason": "GAME_CRASHED",
+                         "failure_stage": "GAME_PROCESS_EXIT", "gateway_cleanup_complete": True})
+        summary, = (self.root / "runs").glob("main-*/summary.json")
+        self.assertEqual(json.loads(summary.read_text()), result)
+        process.kill.assert_not_called()
+        process.terminate.assert_not_called()
 
 
     def test_inventory_and_group_failures_keep_exact_check_and_guard_outcome(self):

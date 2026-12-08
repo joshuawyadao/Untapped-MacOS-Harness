@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from harness import main_companion as companion, main_launcher as launcher
 from harness.asar import HarnessError
@@ -40,12 +40,15 @@ class _Companion:
 
 
 class InventoryRetryTests(unittest.TestCase):
-    def run_session(self, steps, *, seconds=1.0, events=None, owner=None, on_wait=None):
+    def run_session(self, steps, *, seconds=1.0, events=None, owner=None, on_wait=None,
+                    inventory_seconds=0, group_changes_at=None):
         case = launcher_fixtures.MainLauncherTests()
         case.setUp()
         try:
             _, game, _, _, call = case.patches()
-            with contextlib.redirect_stdout(io.StringIO()):
+            called = Mock()
+            with patch.object(launcher.live_inventory, 'prepare', return_value=contextlib.nullcontext(called)), \
+                 contextlib.redirect_stdout(io.StringIO()):
                 launcher.start(approved=True, cloud_confirmed=True, account_confirmed=True,
                     confirm_steam=lambda: None, seconds=None, should_stop=owner)
             arguments = call.call_args.kwargs
@@ -54,10 +57,13 @@ class InventoryRetryTests(unittest.TestCase):
             sequence = iter(steps)
             clock = _Clock()
             process = _Companion(clock, (lambda p: on_wait(p, game)) if on_wait else None)
+            attempt_times = []
 
             def inventory():
+                attempt_times.append(clock.now)
                 step = next(sequence, 'match')
                 if isinstance(step, BaseException):
+                    clock.now += inventory_seconds
                     raise step
                 if step == 'wrong_user':
                     return [(game.pid, os.getuid()+1, str(expected), False)]
@@ -70,8 +76,11 @@ class InventoryRetryTests(unittest.TestCase):
             extra = {}
             if 'retry_should_stop' in arguments:
                 extra['retry_should_stop'] = arguments['retry_should_stop']
-            with patch.object(launcher, '_inventory', side_effect=inventory) as called, \
-                 patch.object(launcher.os, 'getpgid', return_value=game.pid), \
+            called.side_effect = inventory
+            def process_group(_pid):
+                return game.pid + 1 if group_changes_at is not None and clock.now >= group_changes_at else game.pid
+
+            with patch.object(launcher.os, 'getpgid', side_effect=process_group), \
                  patch.object(companion, '_events', side_effect=events,
                               return_value=set()):
                 error = None
@@ -85,7 +94,8 @@ class InventoryRetryTests(unittest.TestCase):
             game.kill.assert_not_called()
             game.terminate.assert_not_called()
             return SimpleNamespace(reason=reason, error=error, diagnostic=trace.snapshot(),
-                                   attempts=count, waits=process.waits, elapsed=clock.now)
+                                   attempts=count, attempt_times=attempt_times,
+                                   waits=process.waits, elapsed=clock.now)
         finally:
             case.doCleanups()
 
@@ -105,16 +115,43 @@ class InventoryRetryTests(unittest.TestCase):
         self.assertAlmostEqual(result.elapsed, 1.0)
         self.assertNotIn('private-fixture', repr(result.diagnostic))
 
-    def test_three_consecutive_timeouts_exhaust_without_fourth_attempt(self):
-        errors = [self.timeout() for _ in range(4)]
-        result = self.run_session(errors)
+    def test_shortened_recovery_budget_exhausts_after_elapsed_timeout_attempts(self):
+        errors = [self.timeout() for _ in range(5)]
+        with patch.object(companion, 'INVENTORY_RECOVERY_SECONDS', 4):
+            result = self.run_session(errors, seconds=12, inventory_seconds=2)
         self.assertIs(result.error, errors[2])
         self.assertEqual(result.attempts, 3)
-        self.assertAlmostEqual(result.elapsed, .5)
+        for observed, expected in zip(result.attempt_times, (0, 2.25, 4.5)):
+            self.assertAlmostEqual(observed, expected)
+        self.assertAlmostEqual(result.elapsed, 6.5)
         self.assertEqual(result.diagnostic['failure'],
             {'check': 'GAME_PROCESS_INVENTORY', 'category': 'TIMEOUT'})
         self.assertEqual(result.diagnostic['inventory_retry'],
             {'timeouts': 3, 'retries_scheduled': 2, 'recoveries': 0, 'exhaustions': 1})
+
+    def test_recovery_after_more_than_six_slow_timeouts_keeps_session_alive(self):
+        result = self.run_session([self.timeout() for _ in range(8)] + ['match'],
+                                  seconds=30, inventory_seconds=2)
+        self.assertIsNone(result.error)
+        self.assertEqual(result.reason, 'SESSION_LIMIT_REACHED')
+        self.assertGreaterEqual(result.attempts, 9)
+        for observed, expected in zip(result.attempt_times[:9],
+                                      (0, 2.25, 4.5, 7.5, 10.5, 13.5, 16.5, 19.5, 22.5)):
+            self.assertAlmostEqual(observed, expected)
+        self.assertEqual(result.diagnostic['inventory_retry'],
+            {'timeouts': 8, 'retries_scheduled': 8, 'recoveries': 1, 'exhaustions': 0})
+        self.assertIsNone(result.diagnostic['failure'])
+
+    def test_three_timeouts_then_fresh_verified_fourth_attempt_keeps_session_alive(self):
+        result = self.run_session([self.timeout(), self.timeout(), self.timeout(), 'match'], seconds=2)
+        self.assertIsNone(result.error)
+        self.assertEqual(result.reason, 'SESSION_LIMIT_REACHED')
+        self.assertGreaterEqual(result.attempts, 4)
+        for observed, expected in zip(result.attempt_times[:4], (0, .25, .5, 1.5)):
+            self.assertAlmostEqual(observed, expected)
+        self.assertEqual(result.diagnostic['inventory_retry'],
+            {'timeouts': 3, 'retries_scheduled': 3, 'recoveries': 1, 'exhaustions': 0})
+        self.assertIsNone(result.diagnostic['failure'])
 
     def test_budget_resets_only_after_successful_fresh_identity_check(self):
         result = self.run_session([self.timeout(), self.timeout(), 'match',
@@ -178,6 +215,16 @@ class InventoryRetryTests(unittest.TestCase):
         self.assertEqual(result.reason, 'OWNER_STOP')
         self.assertEqual(result.attempts, 1)
         self.assertLessEqual(result.elapsed, .05)
+
+    def test_process_group_change_during_backoff_stops_before_another_scan(self):
+        result = self.run_session([self.timeout(), 'match'], seconds=3,
+                                  inventory_seconds=2, group_changes_at=2.05)
+        self.assertIsNone(result.error)
+        self.assertEqual(result.reason, 'TARGET_CONFLICT')
+        self.assertEqual(result.attempts, 1)
+        self.assertLessEqual(result.elapsed, 2.1)
+        self.assertEqual(result.diagnostic['inventory_retry'],
+            {'timeouts': 1, 'retries_scheduled': 1, 'recoveries': 0, 'exhaustions': 0})
 
     def test_finite_deadline_aborts_before_retry_attempt(self):
         result = self.run_session([self.timeout(), 'match'], seconds=.1)

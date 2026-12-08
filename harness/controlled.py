@@ -18,7 +18,11 @@ EVENTS = {"bootstrap", "ready", "window-detected", "attach-attempt", "reader-con
           "reward", "manual-sign-in-ready", "authenticated", "settings-read", "overlay-ready", "overlay-show",
           "main-steam-verified", "main-steam-mismatch"}
 ROUTES = {"oauth_token", "accounts_account", "sts2_exchange", "sts2_account", "sts2_features",
-          "tier_resolve", "public_json", "commentary_events", "denied", "error", "unknown"}
+          "tier_resolve", "public_json", "commentary_events", "spiresmith_reward", "spiresmith_tokens",
+          "denied", "error", "unknown"}
+LEGACY_GATEWAY_SHA256 = "79c16a7e9cacba58dfaa23b96b0446ddf9496101dd7da00a8e00c675898c85e5"
+# These exact adapter-independent gateway bytes preserve the original default policy.
+COMPATIBLE_GATEWAY_SHA256 = "99a4dbad0e54aa8fbbf4540f6eb1c3ea802844bf2404313563aeda4e1eb136e1"
 ERROR_KINDS = {"TLS_CERTIFICATE_ERROR", "TLS_PROTOCOL_ERROR", "DNS_ERROR", "TIMEOUT",
                "INCOMPLETE_RESPONSE", "CONNECTION_REFUSED", "CONNECTION_CLOSED", "OS_ERROR",
                "RESPONSE_INTERFACE_ERROR", "INTERNAL_SHAPE_ERROR", "UNKNOWN_TRANSPORT_ERROR"}
@@ -31,7 +35,14 @@ def proposal(session):
     if manifest.get("controlled_access_version") != 1:
         raise HarnessError("Prepare a current controlled-access companion first")
     for filename, key in (("gateway.py", "controlled_gateway_sha256"), ("controlled_network.cjs", "controlled_network_sha256")):
-        if sha256(Path(__file__).with_name(filename).read_bytes()) != manifest.get(key):
+        expected = manifest.get(key)
+        actual = sha256(Path(__file__).with_name(filename).read_bytes())
+        if (filename == "gateway.py" and actual == COMPATIBLE_GATEWAY_SHA256
+                and expected == LEGACY_GATEWAY_SHA256):
+            from .patches import ASAR_SHA256
+            if manifest.get("app_asar_sha256") == ASAR_SHA256 and "spiresmith_pilot_version" not in manifest:
+                continue  # The default Gateway validator still has the legacy route scope.
+        if actual != expected:
             raise HarnessError("Controlled policy changed since preparation; prepare a new review")
     return {"scope": "MANUAL_OAUTH_AND_PUBLIC_DATA_ONLY", "session": str(session),
             "companion_remote_network": "DENIED_UNCHANGED_OUTER_POLICY",

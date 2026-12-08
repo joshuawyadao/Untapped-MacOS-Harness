@@ -2,6 +2,31 @@
 
 The dedicated **Slay the Spire 2 + Untapped** app runs the prepared game copy with existing Steam progress and the verified companion, without Terminal commands. It is an experimental launcher, not a certification of unattended reliability.
 
+## Everyday Spiresmith launcher
+
+The Spiresmith build opens the signed 3.13.1 Companion and keeps it supervised until the game quits, you stop the Companion, or a required safety check fails. Its signed configuration pins the private Companion manifest. Startup verifies that copy before and after Steam confirmation. Spiresmith starts enabled and respects an explicit off setting from a previous everyday session. The disclosure on the launcher explains what current-reward context Untapped receives and that full run-history uploads are blocked. [Gateway scope](Controlled-Access-Plan.md#spiresmith-3131-pilot)
+
+Stage the signed artwork-enabled preparation and build the desktop launcher at a fresh destination.
+
+```sh
+python3 -m harness.spiresmith_install --session "$signed_session"
+python3 -m harness.desktop_install --destination "$staged_launcher" --spiresmith-session "$signed_session"
+```
+
+The staging command holds the desktop session lock and verifies the Companion before publishing it under `companion-spiresmith-v1` in the private application-support directory. Replace the desktop app after normal game and Steam exit, retaining the previous signed app for rollback. The signed launcher validates the staged Companion against the manifest embedded at build time.
+
+## Optional Spiresmith 3.13.1 pilot
+
+The pilot uses a verified official `3.13.1-latest` source bundle, the selected legacy copy for existing embedded artwork, and the pinned Steam-backed `v0.111.1` game. Prepare a fresh destination within a private temporary directory. Preparation verifies seven public badge images against their lengths and hashes. It also packages public card portraits, frames, and icons with the private copy. The overlay reads those images locally during play and uses a readable fallback for missing artwork.
+
+```sh
+python3 -m harness.spiresmith_trial prepare --companion-source "$companion_source" --destination "$pilot_session"
+python3 -m harness.cli sign-copy "$pilot_session" --approve-ad-hoc-signing
+python3 -m harness.spiresmith_trial start --session "$pilot_session" --confirm-cloud-synced --confirm-steam-account --share-spiresmith-reward-context
+```
+
+The signing command requires approval for that disposable copy. Start after the game and Steam are closed and Cloud has synced. The pilot verifies a backup, then prompts you to open Steam and confirm the intended account. Complete Untapped's browser sign-in, enable Spiresmith in its settings, and open a card reward during a Standard solo practice run. In Pro mode, use the anvil on the reward screen. End the run or quit the game normally when testing is finished. The Companion session is bounded to 20 minutes and leaves a still-running game open at the cutoff. A successful reward HTTP response and visible badges are separate checks. [Data shared in the pilot](Controlled-Access-Plan.md#spiresmith-3131-pilot)
+
 ## Use
 
 1. Finish any current game normally, allow Steam Cloud to finish syncing, then quit Steam and all game copies.
@@ -16,15 +41,19 @@ To keep the launcher in the Dock, right-click its running Dock icon and choose *
 
 ## Session behavior
 
-The desktop worker uses game-lifetime mode: no four-hour or eight-hour session cutoff. Required game-identity monitoring, account mismatch detection, companion exit/failure handling and gateway cleanup remain active. Startup/network operation timeouts still apply. Owner stop is a normal outcome when cleanup succeeds, including before authentication. Existing CLI launches retain their finite defaults; `--until-game-exit` explicitly selects the new mode and is mutually exclusive with `--minutes`.
+The desktop worker uses game-lifetime mode. The 20-minute limit applies to the separate Spiresmith trial command. Required game-identity monitoring, account mismatch detection, companion exit and failure handling, and gateway cleanup remain active. Startup and network operation timeouts still apply. Owner stop is a normal outcome when cleanup succeeds, including before authentication. Existing main-launcher CLI launches retain their finite defaults, and `--until-game-exit` explicitly selects game-lifetime mode.
 
 A filesystem lock prevents two desktop workers from running concurrently. LaunchServices also normally reuses the existing app. CLI conflicts are still checked through the existing game/Steam inventory. GUI cancellation is checked before game creation and during supervision; the game is never terminated by companion cleanup.
+
+If the supervised game exits with a signal or nonzero status during play, the launcher displays “Slay the Spire 2 crashed.” It also displays this message when the exit status arrives during companion cleanup. The private run summary records the game's exit code.
 
 ## Build and installation
 
 If Steam updates the game, the launcher may stop with “The installed game changed.” The [reviewed game-version update](Game-Version-Updates.md) adds a separately pinned v0.111.1 copy while retaining the original activation and Steam progress; rebuild the launcher after that update is verified. A rebuild alone cannot approve an unknown source build.
 
-The updated launcher is installed at the same user Applications/Dock path. November 17 live verification confirms starting-choice and reward tier badges plus a matched combat Attacks panel on v0.111.1 with the existing Steam/profile binding. The original copied game, previous launcher and verified pre-update progress backup are retained; the normal owner-controlled Steam/Cloud startup and quit workflow still applies.
+The combined launcher was installed at the usual Applications path on November 18, 2026. It uses the native inventory worker during play and reports confirmed game crashes. The prior signed launcher is retained for rollback. [Combined launcher verification](Verification.md#combined-everyday-launcher)
+
+November 17 live verification confirmed starting-choice and reward tier badges plus a matched combat Attacks panel on v0.111.1 with the existing Steam/profile binding. The original copied game and verified pre-update progress backup are retained. Continue to use the normal Steam Cloud startup and quit workflow.
 
 From the refinement checkout, on the prepared macOS account:
 
@@ -77,15 +106,17 @@ Reports contain only fixed check/category names and bounded numeric errno/return
 The November 16 diagnostic build is installed at the original Applications path with a rollback bundle retained. Native signatures, the helper pin and all 37 runtime files verified. The opened idle launcher retains Remember enabled. Start normally for the next test; if Untapped closes, keep the launcher error visible and report the triggering activity so the new check/category and cleanup records can be inspected.
 
 
-### Bounded process-inventory timeout recovery
+### Live process inventory and timeout recovery
 
-A slow system process-list query can trigger the live game guard's two-second command timeout. The launcher now permits three total attempts for consecutive `subprocess.TimeoutExpired` failures identified specifically as `GAME_PROCESS_INVENTORY`, with 250 ms between attempts. It requires a fresh successful game identity check to continue. Three consecutive timeouts still stop the companion and retain a fatal timeout diagnostic. A successful check resets the consecutive budget.
+During play, the launcher reuses one unprivileged macOS worker and requests a fresh process snapshot on each guard pass. The guard checks ownership, the verified game path and PID, the process group, and conflicting Steam or game processes. When the worker completes a snapshot with unreadable rows, the launcher asks `/bin/ps` about those PIDs and requires a row with the expected owner for every one. An inconclusive response requires a fresh whole-table scan. Pre-launch checks still use the system process inventory. See the [architecture notes](Harness-Architecture.md#bounded-live-inventory-retries) for the process metadata used and the [benchmark](Verification.md#live-process-inventory-cpu-benchmark) for measured CPU use.
 
-During retry backoff the supervisor checks account mismatch, game exit/crash, companion exit, owner cancellation and any finite session deadline, polling the delay at most 50 ms at a time. A confirmed mismatch stops immediately when detected and receives no retry; non-timeout inventory errors and timeouts from other checks retain their existing outcomes. The game is never signalled. Individual process creation/scheduling overhead can add to the nominal three command timeouts plus two delays; the attempt count stays fixed.
+Each live inventory attempt has a two-second deadline shared by the native worker and any fallback. When the native worker times out, the launcher discards that request and tries a fresh whole-table scan on the next attempt. It can retry while the timed-out worker is still being reaped. Retries are scheduled within 60 seconds of the first inventory timeout, with 250 ms delays before the first two retries and one second thereafter. Exhaustion stops the companion and retains a fatal diagnostic. A fresh verified check resets the recovery window. Process creation, scheduling and an in-flight attempt can extend the measured wall time.
 
-The safe `supervision_diagnostics.inventory_retry` counters record `timeouts`, `retries_scheduled`, `recoveries` and `exhaustions`. A scheduled retry can be cancelled by a safety/exit check before it starts. Handled timeouts do not remain as the fatal first failure after recovery; exhaustion or a later different failure retains its actual check/category. These counters contain no process identities or private exception data. Startup/test-account inventory checks and network retry policy are unchanged.
+During retry backoff the supervisor checks account mismatch, game exit or crash, the tracked game's process group, companion exit, owner cancellation and any finite session deadline, polling the delay at most 50 ms at a time. A confirmed mismatch stops immediately when detected. Non-timeout inventory errors and timeouts from other checks follow their existing stop paths.
 
-The bounded inventory-retry build is installed at the original Applications path with the prior launcher retained for rollback. Native signatures, the helper pin and all 37 runtime sources verified, and the reopened idle launcher retains Remember enabled. Start normally; recovered timeouts will appear in the safe counters when the session ends. A new stop still retains its actual fatal check/category and cleanup evidence.
+The safe `supervision_diagnostics.inventory_retry` counters record `timeouts`, `retries_scheduled`, `recoveries` and `exhaustions`, plus the latest known fixed timeout phase. The phase distinguishes native, scoped `ps`, and whole-table `ps` startup, response and reaping. After recovery, the report retains the timeout count and phase. Exhaustion or a later failure retains its own check and category. The report vocabulary excludes process identities and private exception data.
+
+See the [incident and recovery checks](Verification.md#scoped-fallback-and-longer-inventory-recovery) for the measured fallback cost and the longer stall reproduced by this change.
 
 ## Native macOS full-screen overlay
 

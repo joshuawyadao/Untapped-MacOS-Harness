@@ -14,10 +14,11 @@ import tempfile
 import time
 from pathlib import Path
 
-from .asar import Archive, HarnessError, sha256
+from .asar import Archive, HarnessError, PREVIEW_ROOT, sha256
 from .patches import (ASAR_SHA256, VERSION, OVERLAY, RUNTIME, SCRY, SCRY_SHA256,
                       EXECUTABLE_SHA256, FRAMEWORK_SHA256, patched_entries)
-from .signing import (signing_proposal, sign_copy, expected_executable_hash, verify_signed_copy)
+from .signing import (_build_pins, signing_proposal, sign_copy, expected_executable_hash,
+                      verify_signed_copy)
 from .process_identity import prepare_identity_probe
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,25 +33,37 @@ def read_json(path):
     return json.loads(path.read_text())
 
 
-def inspect_app(app):
+def inspect_app(app, *, spiresmith=False):
+    if spiresmith:
+        from . import spiresmith_patches as pilot
+        version, archive_pin = pilot.VERSION, pilot.ASAR_SHA256
+        overlay, runtime, reader_path = pilot.OVERLAY, pilot.RUNTIME, pilot.SCRY
+        reader_pin, framework_pin, executable_pin = (
+            pilot.SCRY_SHA256, pilot.FRAMEWORK_SHA256, pilot.EXECUTABLE_SHA256)
+        patch = pilot.patched_entries
+    else:
+        version, archive_pin = VERSION, ASAR_SHA256
+        overlay, runtime, reader_path = OVERLAY, RUNTIME, SCRY
+        reader_pin, framework_pin, executable_pin = SCRY_SHA256, FRAMEWORK_SHA256, EXECUTABLE_SHA256
+        patch = patched_entries
     app = app.resolve(strict=True)
     contents = app / "Contents"
     archive_bytes = (contents / "Resources/app.asar").read_bytes()
-    if sha256(archive_bytes) != ASAR_SHA256:
+    if sha256(archive_bytes) != archive_pin:
         raise HarnessError("Unsupported archive hash; re-inspect a new release before changing pins")
     archive = Archive(archive_bytes)
     plist = plistlib.loads((contents / "Info.plist").read_bytes())
-    if plist.get("CFBundleShortVersionString") != VERSION:
+    if plist.get("CFBundleShortVersionString") != version:
         raise HarnessError("Companion version mismatch")
-    patched_entries(archive)  # All anchors must match before any copy or mutation.
-    for path in (OVERLAY, RUNTIME):
+    patch(archive)  # All anchors must match before any copy or mutation.
+    for path in (overlay, runtime):
         archive.read(path)
-    native = contents / "Resources/app.asar.unpacked" / SCRY
+    native = contents / "Resources/app.asar.unpacked" / reader_path
     framework = contents / "Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
     executable = contents / "MacOS/Untapped.gg Companion"
     wire_bytes = framework.read_bytes()
-    if (sha256(native.read_bytes()) != SCRY_SHA256 or sha256(wire_bytes) != FRAMEWORK_SHA256
-            or sha256(executable.read_bytes()) != EXECUTABLE_SHA256):
+    if (sha256(native.read_bytes()) != reader_pin or sha256(wire_bytes) != framework_pin
+            or sha256(executable.read_bytes()) != executable_pin):
         raise HarnessError("Native reader or Electron binary hash mismatch")
     wires = []
     position = 0
@@ -59,14 +72,14 @@ def inspect_app(app):
         if position < 0:
             break
         start = position + len(FUSE_SENTINEL)
-        version, length = wire_bytes[start:start + 2]
+        wire_version, length = wire_bytes[start:start + 2]
         wire = wire_bytes[start + 2:start + 2 + length].decode("ascii")
-        wires.append({"version": version, "wire": wire})
+        wires.append({"version": wire_version, "wire": wire})
         position = start
     if wires != [{"version": 1, "wire": "10110001"}] * 2:
         raise HarnessError("Unexpected Electron fuse configuration")
     report = {
-        "companion_version": VERSION, "app_asar_sha256": ASAR_SHA256,
+        "companion_version": version, "app_asar_sha256": archive_pin,
         "asar_header_sha256": sha256(archive.raw_header),
         "plist_header_hash_matches": plist.get("ElectronAsarIntegrity", {}).get(
             "Resources/app.asar", {}).get("hash") == sha256(archive.raw_header),
@@ -80,23 +93,42 @@ def inspect_app(app):
     return report, archive, plist
 
 
-def prepare(app, destination):
+def prepare(app, destination, *, legacy_assets=None):
     app = app.resolve(strict=True)
     destination = destination.parent.resolve(strict=True) / destination.name
     if destination.exists() or destination.is_symlink():
         raise HarnessError("Session destination must be new")
     if destination.is_relative_to(ROOT) or destination.is_relative_to(app):
         raise HarnessError("Keep disposable vendor copies outside the repository and source app")
-    report, archive, _ = inspect_app(app)
+    report, archive, _ = (inspect_app(app) if legacy_assets is None else inspect_app(app, spiresmith=True))
     if platform.system() == "Darwin" and not report.get("source_signature_valid"):
         raise HarnessError("Source vendor signature is invalid; use a pristine official app")
-    replacements = patched_entries(archive)
-    patched_bytes = archive.rewrite(replacements)
+    preview_assets = None
+    if legacy_assets is None:
+        replacements = patched_entries(archive)
+    else:
+        from . import spiresmith_assets, spiresmith_network, spiresmith_patches, spiresmith_preview
+        from .sts2_preview_catalog import capture
+        replacements = spiresmith_assets.patch_assets(
+            archive, spiresmith_patches.patched_entries(archive), legacy_assets)
+        preview_assets = capture()
+        tab, overlay = spiresmith_assets.TAB, spiresmith_assets.OVERLAY
+        tab_source, overlay_source = spiresmith_preview.patch_preview(
+            replacements[tab].decode(), replacements[overlay].decode(), preview_assets.keys())
+        replacements.update({tab: tab_source.encode(), overlay: overlay_source.encode()})
+        report.update(spiresmith_pilot_version=1, ui_assets_version=2,
+                      spiresmith_preview_assets=len(preview_assets),
+                      spiresmith_adapter_sha256=sha256(spiresmith_network.adapter()),
+                      spiresmith_policy_sha256=sha256((ROOT / "harness/spiresmith_policy.py").read_bytes()))
+    patched_bytes = archive.rewrite(replacements, preview_assets=preview_assets)
     # Round-trip verify the rewritten offsets and content before touching disk.
     rewritten = Archive(patched_bytes)
     for path, content in replacements.items():
         if rewritten.read(path) != content:
             raise HarnessError("ASAR round-trip mismatch")
+    if preview_assets and any(rewritten.read(f"{PREVIEW_ROOT}/{name}") != content
+                              for name, content in preview_assets.items()):
+        raise HarnessError("ASAR preview asset round-trip mismatch")
     destination.mkdir(mode=0o700)
     copy = destination / "Companion.app"
     shutil.copytree(app, copy, symlinks=True)
@@ -115,7 +147,7 @@ def prepare(app, destination):
         "controlled_access_version": 1, "controlled_preflight_version": 1, "reward_scale_capture": True,
         "sts2_store_compat_version": 1, "sts2_macos_settings_ui": True,
         "macos_fullscreen_version": 1,
-        "macos_fullscreen_base_sha256": ASAR_SHA256,
+        "macos_fullscreen_base_sha256": report.get("app_asar_sha256", ASAR_SHA256),
         "main_steam_guard_version": 1,
         "controlled_gateway_sha256": sha256((ROOT / "harness/gateway.py").read_bytes()),
         "controlled_network_sha256": sha256((ROOT / "harness/controlled_network.cjs").read_bytes()),
@@ -179,10 +211,13 @@ def _validate_launch_copy(session):
     app = session / "Companion.app"
     if sha256((app / "Contents/Resources/app.asar").read_bytes()) != report["patched_asar_sha256"]:
         raise HarnessError("Prepared archive changed; create a new session")
+    archive_pin, _, framework, reader_path, reader = _build_pins(report)
+    if report.get("app_asar_sha256", archive_pin) != archive_pin:
+        raise HarnessError("Prepared companion build is unsupported")
     binary_pins = {
         "MacOS/Untapped.gg Companion": expected_executable_hash(session, report),
-        "Frameworks/Electron Framework.framework/Versions/A/Electron Framework": FRAMEWORK_SHA256,
-        "Resources/app.asar.unpacked/" + SCRY: SCRY_SHA256,
+        "Frameworks/Electron Framework.framework/Versions/A/Electron Framework": framework,
+        "Resources/app.asar.unpacked/" + reader_path: reader,
     }
     for relative, expected in binary_pins.items():
         if sha256((app / "Contents" / relative).read_bytes()) != expected:

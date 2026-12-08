@@ -88,6 +88,21 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(events[-1]['event'],'finished')
             self.assertNotIn(str(root),out.getvalue())
 
+    def test_worker_forwards_spiresmith_selection_in_game_lifetime_mode(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'runs').mkdir()
+            healthy = {'game_exit_code': 0, 'companion': {'reason': 'GAME_EXIT',
+                'failure_stage': 'NONE', 'gateway_cleanup_complete': True,
+                'companion_group_cleanup_complete': True}}
+            digest = 'a' * 64
+            with patch.object(desktop.main_launcher, '_prepared', return_value=(root, None, None)), \
+                 patch.object(desktop.main_launcher, 'start', return_value=healthy) as start:
+                self.assertEqual(desktop.run_worker(io.StringIO(''), io.StringIO(),
+                                                   spiresmith_manifest_sha256=digest), 0)
+            self.assertIsNone(start.call_args.kwargs['seconds'])
+            self.assertEqual(start.call_args.kwargs['spiresmith_manifest_sha256'], digest)
+
     def test_steam_confirmation_honors_cancellation(self):
         controls=desktop.Controls(io.StringIO());controls.stop.set()
         with patch.object(desktop.subprocess,'run') as opened:
@@ -149,4 +164,23 @@ class DesktopTests(unittest.TestCase):
                 event = json.loads(out.getvalue().splitlines()[-1])
                 self.assertEqual(event['event'], 'error')
                 self.assertIn(expected, event['message'])
+                self.assertNotIn('private-token', out.getvalue())
+
+    def test_worker_names_game_crash_even_after_a_different_companion_stop(self):
+        for reason in ('GAME_CRASHED', 'TARGET_CONFLICT', 'COMPANION_EXITED'):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                (root / 'runs').mkdir()
+                result = {'game_exit_code': -11, 'companion': {'reason': reason,
+                    'failure_stage': 'NONE', 'gateway_cleanup_complete': True,
+                    'companion_group_cleanup_complete': True,
+                    'supervision_diagnostics': {'failure': {
+                        'check': 'GAME_PROCESS_GROUP', 'category': 'OS_ERROR', 'message': 'private-token'}}}}
+                out = io.StringIO()
+                with patch.object(desktop.main_launcher, '_prepared', return_value=(root, None, None)), \
+                     patch.object(desktop.main_launcher, 'start', return_value=result):
+                    self.assertEqual(desktop.run_worker(io.StringIO(''), out), 1)
+                event = json.loads(out.getvalue().splitlines()[-1])
+                self.assertEqual(event, {'event': 'error', 'message':
+                    'Slay the Spire 2 crashed. Private diagnostics were retained.'})
                 self.assertNotIn('private-token', out.getvalue())

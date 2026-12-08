@@ -21,8 +21,9 @@ from .supervision_diagnostics import SupervisionDiagnostics, failure_record
 MAX_SECONDS = 8 * 3600
 EVENT_NAMES = controlled.EVENTS | {"main-steam-verified", "main-steam-mismatch"}
 STOP_REASONS = {"GAME_EXIT", "GAME_CRASHED", "TARGET_CONFLICT", "OWNER_STOP"}
-INVENTORY_MAX_ATTEMPTS = 3
+INVENTORY_RECOVERY_SECONDS = 60
 INVENTORY_RETRY_DELAY = 0.25
+INVENTORY_EXTENDED_RETRY_DELAY = 1.0
 RETRY_POLL_INTERVAL = 0.05
 
 
@@ -109,6 +110,7 @@ def supervise(process, attempt, seconds, should_stop=None, *, clock=time.monoton
     deadline = trace.call("SUPERVISION_CLOCK", lambda: None if seconds is None else clock() + seconds)
     seen = set()
     inventory_timeouts = 0
+    recovery_deadline = None
     retry_due = None
 
     def checked_stop(reason):
@@ -155,21 +157,26 @@ def supervise(process, attempt, seconds, should_stop=None, *, clock=time.monoton
             try:
                 reason = trace.call("GAME_GUARD", should_stop)
             except subprocess.TimeoutExpired:
+                now = trace.call("SUPERVISION_CLOCK", clock)
+                if recovery_deadline is None:
+                    recovery_deadline = now + INVENTORY_RECOVERY_SECONDS
                 next_count = inventory_timeouts + 1
-                retrying = next_count < INVENTORY_MAX_ATTEMPTS
+                delay = (INVENTORY_RETRY_DELAY if next_count < 3 else INVENTORY_EXTENDED_RETRY_DELAY)
+                retry_due = now + delay
+                retrying = retry_due < recovery_deadline
                 # A timeout from any other check remains an immediate failure.
                 if not trace.record_inventory_timeout(retrying=retrying):
                     raise
                 inventory_timeouts = next_count
                 if not retrying:
                     raise
-                retry_due = trace.call("SUPERVISION_CLOCK", lambda: clock() + INVENTORY_RETRY_DELAY)
                 continue
             if reason is not None:
                 return trace.call("STOP_RESULT_VALIDATE", checked_stop, reason), seen
             if inventory_timeouts:
                 trace.record_inventory_recovery()
                 inventory_timeouts = 0
+                recovery_deadline = None
         exit_code = trace.call("COMPANION_POLL", process.poll)
         if exit_code is not None:
             trace.call("EVENT_READ", lambda: seen.update(_events(attempt)))
@@ -204,13 +211,19 @@ def _clone(session, manifest):
         raise
 
 
-def _launch(root, gateway, target_environment, expected_steam_id, expected_profile, remember=None):
+def _launch(root, gateway, target_environment, expected_steam_id, expected_profile, remember=None,
+            *, spiresmith=False):
     profile = root / "profile"
     helper = profile / "controlled-network.cjs"
     adapter = Path(__file__).with_name("controlled_network.cjs").read_bytes()
     manifest = cli.read_json(root / "manifest.json")
     if sha256(adapter) != manifest.get("controlled_network_sha256"):
         raise HarnessError("Controlled adapter changed since companion preparation")
+    if spiresmith:
+        from .spiresmith_network import adapter as pilot_adapter
+        adapter = pilot_adapter()
+        if sha256(adapter) != manifest.get("spiresmith_adapter_sha256"):
+            raise HarnessError("Spiresmith adapter changed since companion preparation")
     helper.write_bytes(adapter)
     helper.chmod(0o600)
     probe = process_identity.prepare_identity_probe(profile)
@@ -226,6 +239,8 @@ def _launch(root, gateway, target_environment, expected_steam_id, expected_profi
         "UNTAPPED_HARNESS_EXPECTED_STEAM_ID": expected_steam_id,
         "UNTAPPED_HARNESS_EXPECTED_PROFILE": str(expected_profile),
     })
+    if spiresmith:
+        environment["UNTAPPED_HARNESS_SPIRESMITH"] = "1"
     if remember is not None:
         login_helper = Path(__file__).with_name("remember_keytar.cjs").read_bytes()
         if (manifest.get("remember_login_version") != 1
@@ -273,7 +288,7 @@ def _diagnostic(safe):
 def run(session: Path, preferences_dir: Path, *, target_pid: int, target_game: Path,
         expected_steam_id: str, expected_profile: int, seconds=14400,
         should_stop=None, on_companion_ready=None, remember_store=None, diagnostics=None,
-        retry_should_stop=None):
+        retry_should_stop=None, reward_policy=None):
     """Start one private signed copy; never signal or modify the game process."""
     if platform.system() != "Darwin" or os.getuid() == 0 or os.getuid() != os.geteuid():
         raise HarnessError("Main-account companion requires unprivileged macOS")
@@ -294,6 +309,10 @@ def run(session: Path, preferences_dir: Path, *, target_pid: int, target_game: P
         raise HarnessError("Companion lacks the prepared Steam identity guard")
     if not (session / "signing.json").is_file():
         raise HarnessError("Main-account launch requires a signed companion")
+    if reward_policy is not None:
+        from .spiresmith_trial import verify_policy
+        verify_policy(manifest)
+    preference_options = {"enable_spiresmith": True} if reward_policy is not None and seconds is None else {}
     trace = diagnostics if diagnostics is not None else SupervisionDiagnostics()
     supervision_snapshot = trace.snapshot()
     failure_before_cleanup = None
@@ -320,7 +339,7 @@ def run(session: Path, preferences_dir: Path, *, target_pid: int, target_game: P
     baseline = {}
     preflight_failures = 0
     try:
-        gateway = Gateway()
+        gateway = Gateway() if reward_policy is None else Gateway(reward_policy=reward_policy)
         with gateway:
             gateway_entered = True
             try:
@@ -333,18 +352,18 @@ def run(session: Path, preferences_dir: Path, *, target_pid: int, target_game: P
                     root = _clone(session, manifest)
                     stage = "seed"
                     main_preferences.seed(root / "profile", preferences_dir,
-                                          enable_default_tiers=manifest.get("ui_assets_version") in (1, 2))
+                                          enable_default_tiers=manifest.get("ui_assets_version") in (1, 2),
+                                          **preference_options)
                     stage = "launch"
+                    launch_options = {} if reward_policy is None else {"spiresmith": True}
                     if remember_store is not None:
                         from .remember_login import RememberBroker
                         login_bridge = RememberBroker(root, remember_store,
                             on_warning=getattr(remember_store, "on_warning", None))
                         login_bridge.__enter__()
-                        process = _launch(root, gateway, target_environment,
-                                          expected_steam_id, expected_profile, remember=login_bridge)
-                    else:
-                        process = _launch(root, gateway, target_environment,
-                                          expected_steam_id, expected_profile)
+                        launch_options["remember"] = login_bridge
+                    process = _launch(root, gateway, target_environment,
+                                      expected_steam_id, expected_profile, **launch_options)
                     if on_companion_ready is not None:
                         on_companion_ready(root)
                     stage = "supervise"
@@ -399,7 +418,7 @@ def run(session: Path, preferences_dir: Path, *, target_pid: int, target_game: P
                                 reason = "COMPANION_FAILED"
                                 failure_stage = "EVENT_READ"
                         try:
-                            main_preferences.harvest(root / "profile", preferences_dir)
+                            main_preferences.harvest(root / "profile", preferences_dir, **preference_options)
                             saved = True
                         except Exception as exc:
                             cleanup_failures.append(failure_record("PREFERENCE_HARVEST", exc))

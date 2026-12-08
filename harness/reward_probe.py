@@ -11,6 +11,8 @@ from pathlib import Path
 from . import cli, game_launch
 from .asar import HarnessError
 
+PROCESS_INVENTORY_COMMAND = ("/bin/ps", "-axo", "pid=,uid=,comm=")
+
 
 def _steam_process(command):
     lower = command.lower()
@@ -70,9 +72,9 @@ def _private_session(session, home):
     return session
 
 
-def _process_inventory():
-    return subprocess.run(["/bin/ps", "-axo", "pid=,uid=,comm="],
-                          capture_output=True, text=True, check=True, timeout=2).stdout
+def _process_inventory(*, timeout=2):
+    return subprocess.run(list(PROCESS_INVENTORY_COMMAND),
+                          capture_output=True, text=True, check=True, timeout=timeout).stdout
 
 
 def run(session, *, debug_game=False):

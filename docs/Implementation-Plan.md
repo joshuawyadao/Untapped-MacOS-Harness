@@ -15,8 +15,8 @@ Install the verified Spiresmith Companion behind the everyday macOS launcher and
 - [x] Cover selection, duration, stop behavior, settings, and upload denial with focused and native checks.
 - [x] After normal game and Steam exit, install and verify the new launcher at its usual path with the previous build retained for rollback.
 - [x] Record validation and operating instructions, then save the branch.
-- [ ] Record the observed post-cutoff scores and final gateway totals in `docs/Verification.md`.
-- [ ] Check the notes against the retained session summary and run the repository documentation checks. This follow-up only records observations, so the existing runtime tests cover the behavior.
+- [x] Record the observed post-cutoff scores and final gateway totals in `docs/Verification.md`.
+- [x] Check the notes against the retained session summary and run the repository documentation checks. This follow-up only records observations, so the existing runtime tests cover the behavior.
 
 ## Open questions
 

@@ -6,11 +6,17 @@ On December 2, 2026, the signed artwork-enabled pilot displayed the card portrai
 
 The desktop build pins the verified private Companion and uses game-lifetime supervision. The 102 focused tests cover launch selection, process verification, disabling scoring during inventory recovery, the persistent Spiresmith toggle, and denied requests. Native compilation and signature checks passed. All 51 runtime sources and both configuration hashes matched the staged app. A synthetic scoring check using the staged app's bundled runtime denied uploads before they reached the mock service.
 
-After normal game and Steam exit and confirmed Cloud sync, the signed launcher was installed at its usual Applications path under the desktop session lock. Strict signatures, the Companion selection, both configuration pins, and all 51 installed runtime files were verified. The prior signed launcher is retained in the private `launcher-backups` directory. All 422 macOS tests passed, along with the synthetic scoring and upload-denial check against the installed runtime. The native window opened with **Start Game** available, Spiresmith's data disclosure visible, and the existing remembered-login preference selected. The next regular play session will be the first live run through this installed desktop build.
+After normal game and Steam exit and confirmed Cloud sync, the signed launcher was installed at its usual Applications path under the desktop session lock. Strict signatures, the Companion selection, both configuration pins, and all 51 installed runtime files were verified. The prior signed launcher is retained in the private `launcher-backups` directory. All 422 macOS tests passed, along with the synthetic scoring and upload-denial check against the installed runtime. The native window opened with **Start Game** available, Spiresmith's data disclosure visible, and the existing remembered-login preference selected.
+
+### Live verification on the installed launcher
+
+On December 2, 2026, the same Companion process was still running **21 minutes and 30 seconds** after startup. The owner confirmed that numeric Spiresmith scores were visible at a card reward after the former 20-minute cutoff.
+
+The game exited normally, and the Companion and gateway completed cleanup. The final session summary confirmed that **zero full run-history uploads passed through the Untapped gateway**. It recorded 22 successful Spiresmith score responses, 14 successful quota checks, and 154 denied requests. The summary groups all denied requests under HTTP 403.
 
 ## Spiresmith 3.13.1 port
 
-The verified vendor bundle was prepared and sealed as a private pilot, with the five original entitlements and Hardened Runtime. Strict deep signature verification passed. The runtime retained the pinned native reader and Electron framework. The existing desktop launcher still uses its selected legacy Companion.
+The verified vendor bundle was prepared and sealed as a private pilot, with the five original entitlements and Hardened Runtime. Strict deep signature verification passed. The runtime retained the pinned native reader and Electron framework. At this stage, the desktop launcher used the legacy Companion.
 
 ```sh
 python3 -m scripts.test_spiresmith_client --session "$pilot_session"
@@ -22,7 +28,7 @@ On December 1, 2026, the live pilot attached to the verified Steam profile and d
 
 The live preview showed a broken image for Banshee's Cry. The signed renderer was pointing at remote portrait, frame, and energy-image URLs that its sandbox could not reach. The follow-up makes these requests resolve to local image entries packaged at preparation time. It keeps gameplay traffic on the same allowlist.
 
-The revised candidate packed 688 images. All entries matched their ASAR integrity records and all nine modified scripts parsed. macOS decoded the Banshee's Cry portrait, Necrobinder card frame, type plaque, and energy icon from the packed files. The compiled preview rendered local paths in a synthetic JSX run and used readable fallbacks when assets were unavailable. The revised card preview awaits verification in a newly launched game session.
+The revised candidate packed 688 images. All entries matched their ASAR integrity records and all nine modified scripts parsed. macOS decoded the Banshee's Cry portrait, Necrobinder card frame, type plaque, and energy icon from the packed files. The compiled preview rendered local paths in a synthetic JSX run and used readable fallbacks when assets were unavailable. The owner later confirmed the card portrait and numeric score in the [artwork-enabled pilot](#everyday-spiresmith-rollout).
 
 ## Scoped fallback and longer inventory recovery
 
